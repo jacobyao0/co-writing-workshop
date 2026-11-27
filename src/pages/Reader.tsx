@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import ShareDialog from '@/components/ShareDialog'
 import { countCharacters, formatDate } from '@/components/NovelCard'
 import { getProject } from '@/services/novelService'
 import type { NovelChapter, NovelProject } from '@/types/novel'
@@ -154,7 +155,12 @@ export default function Reader() {
             <p className="font-serif-zh text-lg font-semibold">{project.title}</p>
             <p className="mt-0.5 text-xs text-stone-500">共创小说工坊 · 阅读模式</p>
           </div>
-          <Badge className="border-teal-900/20 bg-teal-900/10 text-teal-950">{project.category}</Badge>
+          <div className="flex items-center gap-2">
+            <Badge className="hidden border-teal-900/20 bg-teal-900/10 text-teal-950 sm:inline-flex">
+              {project.category}
+            </Badge>
+            <ShareDialog project={project} />
+          </div>
         </div>
       </header>
 
