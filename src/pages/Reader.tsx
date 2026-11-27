@@ -1,0 +1,271 @@
+import { useMemo, useState } from 'react'
+import { Link, useParams } from 'react-router'
+import {
+  ArrowLeft,
+  BookOpenText,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  Globe2,
+  Users,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { countCharacters, formatDate } from '@/components/NovelCard'
+import { getProject } from '@/services/novelService'
+import type { NovelChapter, NovelProject } from '@/types/novel'
+
+function ProjectDetails({ project }: { project: NovelProject }) {
+  return (
+    <div className="space-y-6">
+      <section>
+        <div className="mb-3 flex items-center gap-2 text-teal-900">
+          <Globe2 className="size-4" aria-hidden="true" />
+          <h2 className="font-serif-zh text-lg font-semibold">世界观</h2>
+        </div>
+        <p className="text-sm leading-7 text-stone-600">{project.worldview}</p>
+      </section>
+
+      <section>
+        <div className="mb-3 flex items-center gap-2 text-teal-900">
+          <Users className="size-4" aria-hidden="true" />
+          <h2 className="font-serif-zh text-lg font-semibold">主要角色</h2>
+        </div>
+        <div className="space-y-4">
+          {project.characters.map((character) => (
+            <details key={character.id} className="group rounded-xl border border-stone-300/80 bg-white/60 px-4 py-3">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-stone-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700">
+                <span>{character.name}</span>
+                <span className="text-xs font-normal text-stone-500 group-open:hidden">展开</span>
+                <span className="hidden text-xs font-normal text-stone-500 group-open:inline">收起</span>
+              </summary>
+              <div className="mt-3 space-y-2 border-t border-stone-200 pt-3 text-sm leading-6 text-stone-600">
+                <p><strong className="font-medium text-stone-800">身份：</strong>{character.identity}</p>
+                <p><strong className="font-medium text-stone-800">目标：</strong>{character.goal}</p>
+                <p><strong className="font-medium text-stone-800">弱点：</strong>{character.weakness}</p>
+                <p>{character.description}</p>
+              </div>
+            </details>
+          ))}
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function ChapterNavigation({
+  chapters,
+  activeChapterId,
+  onSelect,
+}: {
+  chapters: NovelChapter[]
+  activeChapterId: string
+  onSelect: (chapterId: string) => void
+}) {
+  return (
+    <nav aria-label="章节列表" className="space-y-2">
+      {chapters.map((chapter, index) => {
+        const active = chapter.id === activeChapterId
+        return (
+          <button
+            key={chapter.id}
+            type="button"
+            onClick={() => onSelect(chapter.id)}
+            aria-current={active ? 'page' : undefined}
+            className={`w-full rounded-xl border px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2 ${
+              active
+                ? 'border-teal-900 bg-teal-900 text-white shadow-sm'
+                : 'border-transparent bg-white/55 text-stone-600 hover:border-teal-900/25 hover:bg-white hover:text-teal-950'
+            }`}
+          >
+            <span className={`block text-xs ${active ? 'text-teal-100' : 'text-stone-400'}`}>
+              第 {index + 1} 章
+            </span>
+            <span className="mt-1 block text-sm font-medium leading-6">{chapter.title.replace(/^第.+?章\s*/, '')}</span>
+          </button>
+        )
+      })}
+    </nav>
+  )
+}
+
+export default function Reader() {
+  const { projectId = '' } = useParams()
+  const project = useMemo(() => getProject(projectId), [projectId])
+  const [activeChapterId, setActiveChapterId] = useState(project?.chapters[0]?.id ?? '')
+
+  if (!project) {
+    return (
+      <main className="paper-texture flex min-h-screen items-center justify-center bg-[#f4f0e7] px-5 text-stone-900">
+        <section className="w-full max-w-lg rounded-2xl border border-stone-300/80 bg-white/75 p-8 text-center shadow-sm">
+          <BookOpenText className="mx-auto size-10 text-teal-900" aria-hidden="true" />
+          <h1 className="font-serif-zh mt-5 text-3xl font-semibold">没有找到这部作品</h1>
+          <p className="mt-3 text-sm leading-7 text-stone-600">作品可能已被删除，或者当前链接不完整。</p>
+          <Button asChild className="mt-6 bg-teal-900 text-white hover:bg-teal-800">
+            <Link to="/">
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              返回作品库
+            </Link>
+          </Button>
+        </section>
+      </main>
+    )
+  }
+
+  const activeChapterIndex = Math.max(
+    0,
+    project.chapters.findIndex((chapter) => chapter.id === activeChapterId),
+  )
+  const activeChapter = project.chapters[activeChapterIndex]
+
+  const selectChapter = (chapterId: string) => {
+    setActiveChapterId(chapterId)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  if (!activeChapter) {
+    return (
+      <main className="paper-texture flex min-h-screen items-center justify-center bg-[#f4f0e7] px-5 text-stone-900">
+        <section className="w-full max-w-lg rounded-2xl border border-stone-300/80 bg-white/75 p-8 text-center shadow-sm">
+          <h1 className="font-serif-zh text-3xl font-semibold">这部作品还没有章节</h1>
+          <p className="mt-3 text-sm leading-7 text-stone-600">后续可在创作工作台中添加第一章。</p>
+          <Button asChild className="mt-6 bg-teal-900 text-white hover:bg-teal-800">
+            <Link to="/">返回作品库</Link>
+          </Button>
+        </section>
+      </main>
+    )
+  }
+
+  const previousChapter = project.chapters[activeChapterIndex - 1]
+  const nextChapter = project.chapters[activeChapterIndex + 1]
+
+  return (
+    <main className="paper-texture min-h-screen bg-[#f4f0e7] text-stone-900">
+      <header className="border-b border-stone-300/70 bg-[#f4f0e7]/95">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+          <Button asChild variant="ghost" className="text-stone-600 hover:bg-white/70 hover:text-teal-950">
+            <Link to="/">
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              返回作品库
+            </Link>
+          </Button>
+          <div className="hidden text-center sm:block">
+            <p className="font-serif-zh text-lg font-semibold">{project.title}</p>
+            <p className="mt-0.5 text-xs text-stone-500">共创小说工坊 · 阅读模式</p>
+          </div>
+          <Badge className="border-teal-900/20 bg-teal-900/10 text-teal-950">{project.category}</Badge>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10">
+        <section className="mb-8 border-b border-stone-300/70 pb-7">
+          <p className="text-sm tracking-[0.25em] text-teal-900">正在阅读</p>
+          <h1 className="font-serif-zh mt-3 text-4xl font-semibold tracking-wide sm:text-5xl">{project.title}</h1>
+          <p className="mt-4 max-w-3xl text-base leading-8 text-stone-600">{project.description}</p>
+          <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-stone-500">
+            <span>{project.author}</span>
+            <span className="flex items-center gap-1.5">
+              <Clock3 className="size-4" aria-hidden="true" />
+              更新于 {formatDate(project.updatedAt)}
+            </span>
+            <span>{project.chapters.length} 个章节</span>
+          </div>
+        </section>
+
+        <div className="grid min-w-0 gap-8 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)_280px]">
+          <aside className="hidden lg:block">
+            <div className="sticky top-6">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="font-serif-zh text-xl font-semibold">目录</h2>
+                <span className="text-xs text-stone-500">{activeChapterIndex + 1} / {project.chapters.length}</span>
+              </div>
+              <ChapterNavigation
+                chapters={project.chapters}
+                activeChapterId={activeChapter.id}
+                onSelect={selectChapter}
+              />
+            </div>
+          </aside>
+
+          <div className="min-w-0">
+            <label className="mb-5 block lg:hidden">
+              <span className="mb-2 block text-sm font-medium text-stone-700">选择章节</span>
+              <select
+                value={activeChapter.id}
+                onChange={(event) => selectChapter(event.target.value)}
+                className="h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-base text-stone-900 outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
+              >
+                {project.chapters.map((chapter) => (
+                  <option key={chapter.id} value={chapter.id}>{chapter.title}</option>
+                ))}
+              </select>
+            </label>
+
+            <article className="rounded-2xl border border-stone-300/70 bg-[#fffdf7]/95 px-5 py-8 shadow-[0_16px_45px_rgba(62,62,47,0.08)] sm:px-10 sm:py-12">
+              <div className="mx-auto max-w-[42rem]">
+                <p className="text-center text-sm tracking-[0.3em] text-teal-900">
+                  CHAPTER {String(activeChapterIndex + 1).padStart(2, '0')}
+                </p>
+                <h2 className="font-serif-zh mt-4 text-center text-3xl font-semibold tracking-wide sm:text-4xl">
+                  {activeChapter.title}
+                </h2>
+                <div className="mx-auto mt-6 h-px w-16 bg-teal-900/35" />
+
+                <div className="chapter-content font-serif-zh mt-9 space-y-7 text-[1.125rem] leading-[2.05] tracking-[0.025em] text-stone-800">
+                  {activeChapter.content.split(/\n\n+/).map((paragraph, index) => (
+                    <p key={`${activeChapter.id}-${index}`}>{paragraph}</p>
+                  ))}
+                </div>
+
+                <div className="mt-12 border-t border-stone-300/70 pt-6 text-center text-xs tracking-widest text-stone-400">
+                  本章约 {countCharacters(activeChapter.content)} 字 · 本章完
+                </div>
+              </div>
+            </article>
+
+            <div className="mt-6 flex items-center justify-between gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!previousChapter}
+                onClick={() => previousChapter && selectChapter(previousChapter.id)}
+                className="min-h-11 border-stone-300 bg-white/70 text-stone-700 hover:bg-white disabled:opacity-40"
+              >
+                <ChevronLeft className="size-4" aria-hidden="true" />
+                上一章
+              </Button>
+              <p className="text-center text-xs leading-5 text-stone-500">
+                {activeChapterIndex + 1} / {project.chapters.length}
+              </p>
+              <Button
+                type="button"
+                disabled={!nextChapter}
+                onClick={() => nextChapter && selectChapter(nextChapter.id)}
+                className="min-h-11 bg-teal-900 text-white hover:bg-teal-800 disabled:opacity-40"
+              >
+                下一章
+                <ChevronRight className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+
+            <details className="mt-8 rounded-2xl border border-stone-300/80 bg-white/65 p-5 xl:hidden">
+              <summary className="cursor-pointer font-serif-zh text-xl font-semibold text-stone-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700">
+                查看世界观与角色设定
+              </summary>
+              <div className="mt-6">
+                <ProjectDetails project={project} />
+              </div>
+            </details>
+          </div>
+
+          <aside className="hidden xl:block">
+            <div className="sticky top-6 max-h-[calc(100vh-3rem)] overflow-y-auto rounded-2xl border border-stone-300/80 bg-white/55 p-5">
+              <ProjectDetails project={project} />
+            </div>
+          </aside>
+        </div>
+      </div>
+    </main>
+  )
+}
