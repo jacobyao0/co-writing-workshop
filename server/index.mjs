@@ -26,7 +26,7 @@ const TYPE_LABELS = {
 }
 
 const DEFAULT_API_BASE = 'https://api.moonshot.cn/v1'
-const DEFAULT_MODEL = 'moonshot-v1-8k'
+const DEFAULT_MODEL = 'kimi-k2.6'
 
 function buildPrompt({ type, worldview, characters, previousText, requirement }) {
   const req = requirement?.trim() || '无额外要求，请根据已有信息自由发挥。'
@@ -98,6 +98,10 @@ function extractContent(data) {
       .join('\n')
     if (text.trim()) return text.trim()
   }
+  // 部分推理模型在内容为空时把结果放在 reasoning_content 里
+  if (typeof choice?.messages?.reasoning_content === 'string' && choice.messages.reasoning_content.trim()) {
+    return choice.messages.reasoning_content.trim()
+  }
   if (typeof data?.output_text === 'string' && data.output_text.trim()) {
     return data.output_text.trim()
   }
@@ -138,6 +142,17 @@ app.post('/api/ai/generate', async (req, res) => {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 90_000)
 
+    // 部分新模型只允许 temperature=1，默认不发送该参数；需要时可用 AI_TEMPERATURE 覆盖
+    // 推理模型会先生成思考过程，额度要给足，否则正文可能为空
+    const payload = {
+      model,
+      max_tokens: Number(process.env.AI_MAX_TOKENS) || 8000,
+      messages: [{ role: 'user', content: prompt }],
+    }
+    if (process.env.AI_TEMPERATURE) {
+      payload.temperature = Number(process.env.AI_TEMPERATURE)
+    }
+
     const upstream = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       signal: controller.signal,
@@ -145,16 +160,20 @@ app.post('/api/ai/generate', async (req, res) => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        model,
-        temperature: 0.8,
-        max_tokens: 2000,
-        messages: [{ role: 'user', content: prompt }],
-      }),
+      body: JSON.stringify(payload),
     })
     clearTimeout(timer)
 
     const data = await upstream.json().catch(() => ({}))
+
+    // 部分服务商用 200 + error 字段表示失败（如余额不足），原样透传给前端
+    if (data?.error) {
+      const detail =
+        typeof data.error === 'string'
+          ? data.error
+          : (data.error.messages ?? data.error.message ?? JSON.stringify(data.error))
+      return res.status(502).json({ error: `AI 接口调用失败：${detail}` })
+    }
 
     if (!upstream.ok) {
       const message = data?.error?.messages ?? data?.error
