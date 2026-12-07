@@ -99,13 +99,46 @@ export function saveGenerationRecord(record: GenerationRecord) {
   }
 }
 
-/**
- * 后半部分交接点：天驰把这里替换为真实的 POST /api/ai/generate 调用。
- * 当前只返回明确错误，避免在界面上伪造 AI 生成结果。
- */
-export async function generateNovelContent(_request: GenerationRequest): Promise<AiGenerateResult> {
-  return {
-    ok: false,
-    error: '创作工作台和 AI 接口还未接入，请由天驰完成该模块。',
+export interface AiServiceStatus {
+  ok: boolean
+  configured: boolean
+  model?: string
+}
+
+/** 查询本地 AI 服务状态；后端未启动时返回 null。 */
+export async function getAiStatus(): Promise<AiServiceStatus | null> {
+  try {
+    const response = await fetch('/api/health')
+    if (!response.ok) return null
+    const data = (await response.json()) as { aiConfigured?: boolean; model?: string }
+    return { ok: true, configured: Boolean(data.aiConfigured), model: data.model }
+  } catch {
+    return null
+  }
+}
+
+/** 调用本地后端的 POST /api/ai/generate，由服务端持有 API Key 并请求真实模型。 */
+export async function generateNovelContent(request: GenerationRequest): Promise<AiGenerateResult> {
+  try {
+    const response = await fetch('/api/ai/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    })
+
+    const data = (await response.json().catch(() => ({}))) as { content?: string; error?: string }
+
+    if (!response.ok) {
+      return { ok: false, error: data.error ?? `AI 服务返回错误（${response.status}）` }
+    }
+    if (!data.content) {
+      return { ok: false, error: 'AI 服务没有返回内容，请稍后重试。' }
+    }
+    return { ok: true, content: data.content }
+  } catch {
+    return {
+      ok: false,
+      error: '无法连接 AI 服务。请确认本地服务已启动（npm run dev:server），再刷新页面重试。',
+    }
   }
 }

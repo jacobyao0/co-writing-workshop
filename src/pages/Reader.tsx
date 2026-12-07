@@ -8,6 +8,7 @@ import {
   Clock3,
   Globe2,
   Users,
+  Wand2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -159,6 +160,16 @@ export default function Reader() {
             <Badge className="hidden border-teal-900/20 bg-teal-900/10 text-teal-950 sm:inline-flex">
               {project.category}
             </Badge>
+            <Button
+              asChild
+              variant="outline"
+              className="hidden border-stone-300 bg-white/70 text-stone-700 hover:bg-white sm:inline-flex"
+            >
+              <Link to={`/write/${project.id}`}>
+                <Wand2 className="size-4" aria-hidden="true" />
+                AI 创作
+              </Link>
+            </Button>
             <ShareDialog project={project} />
           </div>
         </div>

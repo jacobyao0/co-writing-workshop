@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { PenLine, RotateCcw, Search, Sparkles } from 'lucide-react'
 import NovelCard, { countCharacters } from '@/components/NovelCard'
 import { Button } from '@/components/ui/button'
@@ -58,9 +59,11 @@ export default function Home() {
               <p className="text-xs text-stone-500">AI 创意与智能体类 · D1</p>
             </div>
           </div>
-          <Button disabled className="hidden bg-teal-900 text-white hover:bg-teal-800 sm:inline-flex">
-            <PenLine className="size-4" aria-hidden="true" />
-            创作工作台将在后半部分接入
+          <Button asChild className="hidden bg-teal-900 text-white hover:bg-teal-800 sm:inline-flex">
+            <Link to={projects[0] ? `/write/${projects[0].id}` : '/'}>
+              <PenLine className="size-4" aria-hidden="true" />
+              进入创作
+            </Link>
           </Button>
         </header>
 
@@ -74,7 +77,7 @@ export default function Home() {
                 把故事的方向留给自己。
               </h1>
               <p className="mt-5 max-w-2xl text-base leading-8 text-stone-600 sm:text-lg">
-                这里保存小说的世界观、角色和章节。先完成作品库，再接创作工作台、AI 续写和修改功能。
+                从世界观构思、角色设定，到章节续写和文本修改，全流程都可以和 AI 一起完成。
               </p>
             </div>
 
