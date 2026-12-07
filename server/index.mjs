@@ -85,29 +85,6 @@ function buildPrompt({ type, worldview, characters, previousText, requirement })
   }
 }
 
-function extractContent(data) {
-  const choice = data?.choices?.[0]
-
-  if (typeof choice?.messages?.content === 'string' && choice.messages.content.trim()) {
-    return choice.messages.content.trim()
-  }
-  if (Array.isArray(choice?.messages)) {
-    const text = choice.messages
-      .map((message) => (typeof message?.content === 'string' ? message.content : ''))
-      .filter(Boolean)
-      .join('\n')
-    if (text.trim()) return text.trim()
-  }
-  // 部分推理模型在内容为空时把结果放在 reasoning_content 里
-  if (typeof choice?.messages?.reasoning_content === 'string' && choice.messages.reasoning_content.trim()) {
-    return choice.messages.reasoning_content.trim()
-  }
-  if (typeof data?.output_text === 'string' && data.output_text.trim()) {
-    return data.output_text.trim()
-  }
-  return ''
-}
-
 const app = express()
 app.use(express.json({ limit: '256kb' }))
 
@@ -160,33 +137,62 @@ app.post('/api/ai/generate', async (req, res) => {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify(payload),
+      // 统一使用流式调用：思考型模型（Kimi、GLM Flash 等）非流式时正文可能为空
+      body: JSON.stringify({ ...payload, stream: true }),
     })
-    clearTimeout(timer)
 
-    const data = await upstream.json().catch(() => ({}))
-
-    // 部分服务商用 200 + error 字段表示失败（如余额不足），原样透传给前端
-    if (data?.error) {
-      const detail =
-        typeof data.error === 'string'
-          ? data.error
-          : (data.error.messages ?? data.error.message ?? JSON.stringify(data.error))
-      return res.status(502).json({ error: `AI 接口调用失败：${detail}` })
-    }
-
-    if (!upstream.ok) {
-      const message = data?.error?.messages ?? data?.error
+    if (!upstream.ok || !upstream.body) {
+      clearTimeout(timer)
+      const data = await upstream.json().catch(() => ({}))
+      const message = data?.error?.messages ?? data?.error?.message ?? data?.error
       const detail = typeof message === 'string' ? message : `状态码 ${upstream.status}`
       return res.status(502).json({ error: `AI 接口调用失败：${detail}` })
     }
 
-    const content = extractContent(data)
-    if (!content) {
+    // 逐行解析 SSE，拼接正文；正文为空时退回思考内容
+    let content = ''
+    let reasoning = ''
+    let streamError = ''
+    const decoder = new TextDecoder()
+    let sseBuffer = ''
+    for await (const chunk of upstream.body) {
+      sseBuffer += decoder.decode(chunk, { stream: true })
+      const lines = sseBuffer.split('\n')
+      sseBuffer = lines.pop() ?? ''
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed.startsWith('data:')) continue
+        const data = trimmed.slice(5).trim()
+        if (!data || data === '[DONE]') continue
+        try {
+          const json = JSON.parse(data)
+          if (json.error) {
+            streamError =
+              typeof json.error === 'string'
+                ? json.error
+                : (json.error.messages ?? json.error.message ?? JSON.stringify(json.error))
+            continue
+          }
+          const delta = json.choices?.[0]?.delta ?? {}
+          if (typeof delta.content === 'string') content += delta.content
+          if (typeof delta.reasoning_content === 'string') reasoning += delta.reasoning_content
+        } catch {
+          // 跳过不完整的 JSON 行
+        }
+      }
+    }
+    clearTimeout(timer)
+
+    if (streamError) {
+      return res.status(502).json({ error: `AI 接口调用失败：${streamError}` })
+    }
+
+    const finalText = content.trim() || reasoning.trim()
+    if (!finalText) {
       return res.status(502).json({ error: 'AI 接口返回的内容为空，请稍后重试。' })
     }
 
-    res.json({ content })
+    res.json({ content: finalText })
   } catch (error) {
     if (error?.name === 'AbortError') {
       return res.status(504).json({ error: 'AI 接口请求超时，请稍后重试。' })
