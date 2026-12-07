@@ -116,8 +116,10 @@ app.post('/api/ai/generate', async (req, res) => {
   const prompt = buildPrompt({ type, worldview, characters, previousText, requirement })
 
   try {
+    // 思考型模型生成较慢，默认放宽到 180 秒；可用 AI_TIMEOUT_MS 覆盖
+    const timeoutMs = Number(process.env.AI_TIMEOUT_MS) || 180_000
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 90_000)
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
 
     // 部分新模型只允许 temperature=1，默认不发送该参数；需要时可用 AI_TEMPERATURE 覆盖
     // 推理模型会先生成思考过程，额度要给足，否则正文可能为空
