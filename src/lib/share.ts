@@ -1,13 +1,14 @@
 import type { NovelProject } from '@/types/novel'
 
 export function buildShareText(project: NovelProject) {
-  const excerpt = project.chapters[0]?.content.replace(/\n+/g, ' ').slice(0, 120) ?? ''
+  const excerpt = project.chapters[0]?.content.replace(/\n+/g, ' ').trim().slice(0, 120) ?? ''
+  const description = project.description.trim() || '（暂无简介）'
 
   return [
     `《${project.title}》`,
     `分类：${project.category}`,
-    `简介：${project.description}`,
-    `开篇：${excerpt}${excerpt.length >= 120 ? '……' : ''}`,
+    `简介：${description}`,
+    `开篇：${excerpt ? `${excerpt}${excerpt.length >= 120 ? '……' : ''}` : '（尚未开始写作）'}`,
     '',
     '—— 来自共创小说工坊',
   ].join('\n')
@@ -32,13 +33,13 @@ export function buildFullText(project: NovelProject) {
     `《${project.title}》`,
     `作者：${project.author}`,
     `分类：${project.category}`,
-    `标签：${project.tags.join('、')}`,
+    `标签：${project.tags.length > 0 ? project.tags.join('、') : '（暂无标签）'}`,
     '',
     '作品简介',
-    project.description,
+    project.description.trim() || '（暂无简介）',
     '',
     '世界观',
-    project.worldview,
+    project.worldview.trim() || '（尚未设定）',
     '',
     '主要角色',
     characters || '暂无角色设定',

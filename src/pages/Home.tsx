@@ -1,27 +1,81 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { PenLine, RotateCcw, Search, Sparkles } from 'lucide-react'
+import { PenLine, RotateCcw, Search, Settings2, Sparkles, Trash2 } from 'lucide-react'
+import NewProjectDialog from '@/components/NewProjectDialog'
 import NovelCard, { countCharacters } from '@/components/NovelCard'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { listProjects } from '@/services/novelService'
-import type { NovelCategory } from '@/types/novel'
+import {
+  deleteProject,
+  listCustomCategories,
+  listProjects,
+  removeCustomCategory,
+  saveProject,
+} from '@/services/novelService'
+import { DEFAULT_CATEGORIES } from '@/types/novel'
+import type { NovelProject } from '@/types/novel'
+import { toast } from 'sonner'
 
-const categories: Array<'全部' | NovelCategory> = ['全部', '幻想', '悬疑', '校园', '科幻']
+const VISIBLE_CATEGORY_LIMIT = 6
 
 export default function Home() {
-  const [activeCategory, setActiveCategory] = useState<'全部' | NovelCategory>('全部')
+  const [activeCategory, setActiveCategory] = useState('全部')
   const [keyword, setKeyword] = useState('')
+  const [customCategories, setCustomCategories] = useState<string[]>(() => listCustomCategories())
+  const [managerOpen, setManagerOpen] = useState(false)
+  const [managerNotice, setManagerNotice] = useState('')
 
-  const projects = useMemo(() => listProjects(), [])
+  const [projects, setProjects] = useState<NovelProject[]>(() => listProjects())
+
+  const categoryUsage = useMemo(() => {
+    const usage = new Map<string, number>()
+
+    for (const project of projects) {
+      const category = project.category.trim()
+      if (category) usage.set(category, (usage.get(category) ?? 0) + 1)
+    }
+
+    return usage
+  }, [projects])
+
+  const categoryFilters = useMemo(() => {
+    return ['全部', ...Array.from(categoryUsage.keys())]
+  }, [categoryUsage])
+
+  const visibleCategories = categoryFilters.slice(0, VISIBLE_CATEGORY_LIMIT + 1)
+  const hiddenCategories = categoryFilters.slice(VISIBLE_CATEGORY_LIMIT + 1)
+  const activeHiddenCategory = hiddenCategories.includes(activeCategory) ? activeCategory : ''
+
+  const presetCategorySet = useMemo(() => new Set<string>(DEFAULT_CATEGORIES), [])
+
+  const managedCategories = useMemo(() => {
+    const names = new Set<string>([...DEFAULT_CATEGORIES, ...customCategories])
+    for (const category of categoryUsage.keys()) names.add(category)
+    return Array.from(names)
+  }, [categoryUsage, customCategories])
+
+  useEffect(() => {
+    if (activeCategory !== '全部' && !categoryFilters.includes(activeCategory)) {
+      setActiveCategory('全部')
+    }
+  }, [activeCategory, categoryFilters])
 
   const filteredProjects = useMemo(() => {
     const normalizedKeyword = keyword.trim().toLowerCase()
 
-    return projects.filter((project) => {
-      const matchCategory = activeCategory === '全部' || project.category === activeCategory
+    const matched = projects.filter((project) => {
+      const matchCategory =
+        activeCategory === '全部' || project.category === activeCategory
       const searchTarget = [
         project.title,
+        project.category,
         project.description,
         project.worldview,
         project.author,
@@ -31,6 +85,15 @@ export default function Home() {
         .toLowerCase()
 
       return matchCategory && (!normalizedKeyword || searchTarget.includes(normalizedKeyword))
+    })
+
+    // 展示层排序：收藏优先，收藏内按 favoritedAt 倒序，其余保持原有顺序。
+    return [...matched].sort((a, b) => {
+      const aFav = Boolean(a.isFavorite)
+      const bFav = Boolean(b.isFavorite)
+      if (aFav !== bFav) return aFav ? -1 : 1
+      if (aFav && bFav) return (b.favoritedAt ?? 0) - (a.favoritedAt ?? 0)
+      return 0
     })
   }, [activeCategory, keyword, projects])
 
@@ -46,6 +109,40 @@ export default function Home() {
     setKeyword('')
   }
 
+  const handleToggleFavorite = (project: NovelProject) => {
+    const updated: NovelProject = project.isFavorite
+      ? { ...project, isFavorite: false, favoritedAt: undefined }
+      : { ...project, isFavorite: true, favoritedAt: Date.now() }
+    saveProject(updated)
+    setProjects((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
+    toast.success(
+      updated.isFavorite ? `已收藏《${updated.title}》` : `已取消收藏《${updated.title}》`,
+    )
+  }
+
+  const handleDeleteProject = (project: NovelProject) => {
+    deleteProject(project.id)
+    setProjects((prev) => prev.filter((item) => item.id !== project.id))
+    toast.success(`已删除《${project.title}》`)
+  }
+
+  const handleRemoveCategory = (category: string) => {
+    if (presetCategorySet.has(category)) {
+      setManagerNotice(`「${category}」是预设分类，不能删除。`)
+      return
+    }
+
+    const usage = categoryUsage.get(category) ?? 0
+    if (usage > 0) {
+      setManagerNotice(`「${category}」仍被 ${usage} 部作品使用，请先修改作品分类后再删除。`)
+      return
+    }
+
+    setCustomCategories(removeCustomCategory(category))
+    if (activeCategory === category) setActiveCategory('全部')
+    setManagerNotice(`已删除分类「${category}」。`)
+  }
+
   return (
     <main className="min-h-screen bg-[#f4f0e7] text-stone-900">
       <div className="paper-texture min-h-screen">
@@ -59,12 +156,19 @@ export default function Home() {
               <p className="text-xs text-stone-500">AI 创意与智能体类 · D1</p>
             </div>
           </div>
-          <Button asChild className="hidden bg-teal-900 text-white hover:bg-teal-800 sm:inline-flex">
-            <Link to={projects[0] ? `/write/${projects[0].id}` : '/'}>
-              <PenLine className="size-4" aria-hidden="true" />
-              进入创作
-            </Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              asChild
+              variant="outline"
+              className="hidden border-teal-900/25 bg-white/70 text-teal-950 hover:bg-teal-950 hover:text-white md:inline-flex"
+            >
+              <Link to={projects[0] ? `/write/${projects[0].id}` : '/'}>
+                <PenLine className="size-4" aria-hidden="true" />
+                进入创作
+              </Link>
+            </Button>
+            <NewProjectDialog triggerClassName="bg-teal-900 text-white hover:bg-teal-800" />
+          </div>
         </header>
 
         <section className="mx-auto max-w-6xl px-5 pt-8 sm:px-8 sm:pt-14">
@@ -104,15 +208,18 @@ export default function Home() {
         <section className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
           <div className="rounded-2xl border border-stone-300/80 bg-white/70 p-4 shadow-sm sm:p-5">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex flex-wrap gap-2" aria-label="按分类筛选作品">
-                {categories.map((category) => {
+              <div
+                className="flex min-w-0 flex-nowrap items-center gap-2 overflow-x-auto pb-1"
+                aria-label="按分类筛选作品"
+              >
+                {visibleCategories.map((category) => {
                   const active = category === activeCategory
                   return (
                     <button
                       key={category}
                       type="button"
                       onClick={() => setActiveCategory(category)}
-                      className={`h-10 rounded-full border px-4 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2 ${
+                      className={`h-10 shrink-0 rounded-full border px-4 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2 ${
                         active
                           ? 'border-teal-900 bg-teal-900 text-white'
                           : 'border-stone-300 bg-white/80 text-stone-600 hover:border-teal-800/50 hover:text-teal-900'
@@ -122,6 +229,42 @@ export default function Home() {
                     </button>
                   )
                 })}
+
+                {hiddenCategories.length > 0 && (
+                  <select
+                    value={activeHiddenCategory || '__more__'}
+                    onChange={(event) => {
+                      if (event.target.value !== '__more__') {
+                        setActiveCategory(event.target.value)
+                      }
+                    }}
+                    aria-label="更多分类"
+                    className={`h-10 shrink-0 rounded-full border px-3 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-teal-700 ${
+                      activeHiddenCategory
+                        ? 'border-teal-900 bg-teal-900 text-white'
+                        : 'border-stone-300 bg-white/80 text-stone-600'
+                    }`}
+                  >
+                    <option value="__more__">更多分类（{hiddenCategories.length}）</option>
+                    {hiddenCategories.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManagerNotice('')
+                    setManagerOpen(true)
+                  }}
+                  className="flex h-10 shrink-0 items-center gap-1 rounded-full border border-stone-300 bg-white/80 px-3 text-sm text-stone-600 transition hover:border-teal-800/50 hover:text-teal-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
+                >
+                  <Settings2 className="size-4" aria-hidden="true" />
+                  管理分类
+                </button>
               </div>
 
               <label className="relative w-full lg:w-72">
@@ -151,7 +294,12 @@ export default function Home() {
           {filteredProjects.length > 0 ? (
             <div className="mt-5 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
               {filteredProjects.map((project) => (
-                <NovelCard key={project.id} project={project} />
+                <NovelCard
+                  key={project.id}
+                  project={project}
+                  onToggleFavorite={handleToggleFavorite}
+                  onDelete={handleDeleteProject}
+                />
               ))}
             </div>
           ) : (
@@ -172,6 +320,75 @@ export default function Home() {
           <p>当前进度：作品库首页。阅读页、分享导出、创作工作台将按模块逐步接入。</p>
         </footer>
       </div>
+
+      <Dialog
+        open={managerOpen}
+        onOpenChange={(next) => {
+          setManagerOpen(next)
+          if (!next) setManagerNotice('')
+        }}
+      >
+        <DialogContent className="max-h-[85vh] overflow-y-auto border-stone-300 bg-[#fffdf7] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-serif-zh text-xl">管理分类</DialogTitle>
+            <DialogDescription className="leading-6">
+              分类来自作品实际使用情况。预设分类和仍被作品使用的分类不能删除。
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2">
+            {managedCategories.map((category) => {
+              const isPreset = presetCategorySet.has(category)
+              const usage = categoryUsage.get(category) ?? 0
+
+              return (
+                <div
+                  key={category}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-stone-300/80 bg-white/70 px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-stone-800">{category}</p>
+                    <p className="text-xs text-stone-500">
+                      {isPreset
+                        ? '预设分类'
+                        : usage > 0
+                          ? `被 ${usage} 部作品使用`
+                          : '未被任何作品使用'}
+                    </p>
+                  </div>
+
+                  {!isPreset && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleRemoveCategory(category)}
+                      className={`shrink-0 ${
+                        usage > 0
+                          ? 'text-stone-400 hover:bg-stone-100 hover:text-stone-500'
+                          : 'text-amber-800 hover:bg-amber-50 hover:text-amber-900'
+                      }`}
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                      删除
+                    </Button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          {managerNotice && (
+            <p className="text-sm leading-6 text-amber-800">{managerNotice}</p>
+          )}
+
+          <div className="flex justify-end">
+            <Button type="button" variant="outline" onClick={() => setManagerOpen(false)}>
+              关闭
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </main>
   )
 }
