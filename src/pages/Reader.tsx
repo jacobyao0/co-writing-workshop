@@ -25,7 +25,9 @@ function ProjectDetails({ project }: { project: NovelProject }) {
           <Globe2 className="size-4" aria-hidden="true" />
           <h2 className="font-serif-zh text-lg font-semibold">世界观</h2>
         </div>
-        <p className="text-sm leading-7 text-stone-600">{project.worldview}</p>
+        <p className="text-sm leading-7 text-stone-600">
+          {project.worldview.trim() || '（尚未设定世界观）'}
+        </p>
       </section>
 
       <section>
@@ -33,25 +35,66 @@ function ProjectDetails({ project }: { project: NovelProject }) {
           <Users className="size-4" aria-hidden="true" />
           <h2 className="font-serif-zh text-lg font-semibold">主要角色</h2>
         </div>
-        <div className="space-y-4">
-          {project.characters.map((character) => (
-            <details key={character.id} className="group rounded-xl border border-stone-300/80 bg-white/60 px-4 py-3">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-stone-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700">
-                <span>{character.name}</span>
-                <span className="text-xs font-normal text-stone-500 group-open:hidden">展开</span>
-                <span className="hidden text-xs font-normal text-stone-500 group-open:inline">收起</span>
-              </summary>
-              <div className="mt-3 space-y-2 border-t border-stone-200 pt-3 text-sm leading-6 text-stone-600">
-                <p><strong className="font-medium text-stone-800">身份：</strong>{character.identity}</p>
-                <p><strong className="font-medium text-stone-800">目标：</strong>{character.goal}</p>
-                <p><strong className="font-medium text-stone-800">弱点：</strong>{character.weakness}</p>
-                <p>{character.description}</p>
-              </div>
-            </details>
-          ))}
-        </div>
+        {project.characters.length === 0 ? (
+          <p className="rounded-xl border border-stone-300/80 bg-white/60 px-4 py-3 text-sm leading-6 text-stone-600">
+            （暂无角色设定）
+          </p>
+        ) : (
+          <div className="space-y-4">
+            {project.characters.map((character) => (
+              <details key={character.id} className="group rounded-xl border border-stone-300/80 bg-white/60 px-4 py-3">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-stone-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700">
+                  <span>{character.name}</span>
+                  <span className="text-xs font-normal text-stone-500 group-open:hidden">展开</span>
+                  <span className="hidden text-xs font-normal text-stone-500 group-open:inline">收起</span>
+                </summary>
+                <div className="mt-3 space-y-2 border-t border-stone-200 pt-3 text-sm leading-6 text-stone-600">
+                  <p><strong className="font-medium text-stone-800">身份：</strong>{character.identity}</p>
+                  <p><strong className="font-medium text-stone-800">目标：</strong>{character.goal}</p>
+                  <p><strong className="font-medium text-stone-800">弱点：</strong>{character.weakness}</p>
+                  <p>{character.description}</p>
+                </div>
+              </details>
+            ))}
+          </div>
+        )}
       </section>
     </div>
+  )
+}
+
+function ReaderHeader({ project }: { project: NovelProject }) {
+  return (
+    <header className="border-b border-stone-300/70 bg-[#f4f0e7]/95">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+        <Button asChild variant="ghost" className="text-stone-600 hover:bg-white/70 hover:text-teal-950">
+          <Link to="/">
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            返回作品库
+          </Link>
+        </Button>
+        <div className="hidden text-center sm:block">
+          <p className="font-serif-zh text-lg font-semibold">{project.title}</p>
+          <p className="mt-0.5 text-xs text-stone-500">共创小说工坊 · 阅读模式</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge className="hidden border-teal-900/20 bg-teal-900/10 text-teal-950 sm:inline-flex">
+            {project.category}
+          </Badge>
+          <Button
+            asChild
+            variant="outline"
+            className="hidden border-stone-300 bg-white/70 text-stone-700 hover:bg-white sm:inline-flex"
+          >
+            <Link to={`/write/${project.id}`}>
+              <Wand2 className="size-4" aria-hidden="true" />
+              AI 创作
+            </Link>
+          </Button>
+          <ShareDialog project={project} />
+        </div>
+      </div>
+    </header>
   )
 }
 
@@ -127,14 +170,35 @@ export default function Reader() {
 
   if (!activeChapter) {
     return (
-      <main className="paper-texture flex min-h-screen items-center justify-center bg-[#f4f0e7] px-5 text-stone-900">
-        <section className="w-full max-w-lg rounded-2xl border border-stone-300/80 bg-white/75 p-8 text-center shadow-sm">
-          <h1 className="font-serif-zh text-3xl font-semibold">这部作品还没有章节</h1>
-          <p className="mt-3 text-sm leading-7 text-stone-600">后续可在创作工作台中添加第一章。</p>
-          <Button asChild className="mt-6 bg-teal-900 text-white hover:bg-teal-800">
-            <Link to="/">返回作品库</Link>
-          </Button>
-        </section>
+      <main className="paper-texture min-h-screen bg-[#f4f0e7] text-stone-900">
+        <ReaderHeader project={project} />
+        <div className="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
+          <section className="rounded-2xl border border-stone-300/70 bg-[#fffdf7]/95 px-6 py-12 text-center shadow-[0_16px_45px_rgba(62,62,47,0.08)]">
+            <BookOpenText className="mx-auto size-10 text-teal-900" aria-hidden="true" />
+            <p className="mt-4 text-sm tracking-[0.3em] text-teal-900">尚未开篇</p>
+            <h1 className="font-serif-zh mt-3 text-3xl font-semibold sm:text-4xl">
+              《{project.title}》还没有章节
+            </h1>
+            <p className="mx-auto mt-4 max-w-xl text-sm leading-7 text-stone-600">
+              先去创作工作台生成世界观、角色和第一章，保存后回到这里就能正常阅读；也可以先分享当前设定。
+            </p>
+            <div className="mt-7 flex flex-wrap justify-center gap-3">
+              <Button asChild className="bg-teal-900 text-white hover:bg-teal-800">
+                <Link to={`/write/${project.id}`}>
+                  <Wand2 className="size-4" aria-hidden="true" />
+                  去创作工作台
+                </Link>
+              </Button>
+              <Button asChild variant="outline" className="border-stone-300 bg-white/70 text-stone-700 hover:bg-white">
+                <Link to="/">返回作品库</Link>
+              </Button>
+            </div>
+          </section>
+
+          <section className="mt-8 rounded-2xl border border-stone-300/80 bg-white/65 p-5">
+            <ProjectDetails project={project} />
+          </section>
+        </div>
       </main>
     )
   }
@@ -144,42 +208,15 @@ export default function Reader() {
 
   return (
     <main className="paper-texture min-h-screen bg-[#f4f0e7] text-stone-900">
-      <header className="border-b border-stone-300/70 bg-[#f4f0e7]/95">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <Button asChild variant="ghost" className="text-stone-600 hover:bg-white/70 hover:text-teal-950">
-            <Link to="/">
-              <ArrowLeft className="size-4" aria-hidden="true" />
-              返回作品库
-            </Link>
-          </Button>
-          <div className="hidden text-center sm:block">
-            <p className="font-serif-zh text-lg font-semibold">{project.title}</p>
-            <p className="mt-0.5 text-xs text-stone-500">共创小说工坊 · 阅读模式</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge className="hidden border-teal-900/20 bg-teal-900/10 text-teal-950 sm:inline-flex">
-              {project.category}
-            </Badge>
-            <Button
-              asChild
-              variant="outline"
-              className="hidden border-stone-300 bg-white/70 text-stone-700 hover:bg-white sm:inline-flex"
-            >
-              <Link to={`/write/${project.id}`}>
-                <Wand2 className="size-4" aria-hidden="true" />
-                AI 创作
-              </Link>
-            </Button>
-            <ShareDialog project={project} />
-          </div>
-        </div>
-      </header>
+      <ReaderHeader project={project} />
 
       <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10">
         <section className="mb-8 border-b border-stone-300/70 pb-7">
           <p className="text-sm tracking-[0.25em] text-teal-900">正在阅读</p>
           <h1 className="font-serif-zh mt-3 text-4xl font-semibold tracking-wide sm:text-5xl">{project.title}</h1>
-          <p className="mt-4 max-w-3xl text-base leading-8 text-stone-600">{project.description}</p>
+          <p className="mt-4 max-w-3xl text-base leading-8 text-stone-600">
+            {project.description.trim() || '（暂无简介）'}
+          </p>
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-stone-500">
             <span>{project.author}</span>
             <span className="flex items-center gap-1.5">

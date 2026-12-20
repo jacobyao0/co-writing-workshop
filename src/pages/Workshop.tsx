@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import {
   ArrowLeft,
   BookOpenText,
@@ -27,11 +27,19 @@ import {
   getAiStatus,
   getProject,
   listGenerationRecords,
+  listProjects,
   saveGenerationRecord,
   saveProject,
   type AiServiceStatus,
 } from '@/services/novelService'
-import type { GenerationRecord, GenerationType, NovelProject } from '@/types/novel'
+import type { GenerationRecord, GenerationType, NovelCharacter, NovelProject } from '@/types/novel'
+
+type PolishTarget = 'chapter' | 'character'
+
+const POLISH_TARGETS: { value: PolishTarget; label: string }[] = [
+  { value: 'chapter', label: '章节正文修改' },
+  { value: 'character', label: '角色设定修改' },
+]
 
 const TYPE_META: Record<GenerationType, { label: string; placeholder: string }> = {
   worldview: {
@@ -68,6 +76,38 @@ function parseCharacterResult(text: string) {
 
   if (!character.description) character.description = text.trim()
   return character
+}
+
+/** 按 Character 的现有字段拼出可编辑、可回写的设定文本。 */
+function formatCharacterProfile(character: NovelCharacter) {
+  return [
+    `姓名：${character.name}`,
+    `身份：${character.identity}`,
+    `目标：${character.goal}`,
+    `弱点：${character.weakness}`,
+    `简介：${character.description}`,
+  ].join('\n')
+}
+
+/** 解析 AI 返回的角色设定；只提取可修改字段，id 与 name 不参与覆盖。 */
+function parseCharacterProfile(text: string) {
+  const profile: Partial<Pick<NovelCharacter, 'identity' | 'goal' | 'weakness' | 'description'>> = {}
+
+  for (const line of text.split('\n')) {
+    const match = line.match(/^\s*(?:[-*]\s*)?(?:\*\*)?(身份|目标|弱点|简介|描述)(?:\*\*)?\s*[:：]\s*(.+?)(?:\*\*)?\s*$/)
+    if (!match) continue
+    const [, field, value] = match
+    if (field === '身份') profile.identity = value
+    if (field === '目标') profile.goal = value
+    if (field === '弱点') profile.weakness = value
+    if (field === '简介' || field === '描述') profile.description = value
+  }
+
+  // 模型没有按字段输出时，整体作为简介写回，其余字段保持不变。
+  if (!profile.identity && !profile.goal && !profile.weakness && !profile.description) {
+    profile.description = text.trim()
+  }
+  return profile
 }
 
 function ContextPanel({ title, text }: { title: string; text: string }) {
@@ -152,6 +192,7 @@ function ResultPanel({
 
 export default function Workshop() {
   const { projectId = '' } = useParams()
+  const navigate = useNavigate()
   const [project, setProject] = useState<NovelProject | undefined>(() => getProject(projectId))
   const [aiStatus, setAiStatus] = useState<AiServiceStatus | null>(null)
   const [activeType, setActiveType] = useState<GenerationType>('worldview')
@@ -160,6 +201,8 @@ export default function Workshop() {
   const [generating, setGenerating] = useState(false)
   const [saving, setSaving] = useState(false)
   const [selectedChapterId, setSelectedChapterId] = useState(project?.chapters.at(-1)?.id ?? '')
+  const [polishTarget, setPolishTarget] = useState<PolishTarget>('chapter')
+  const [selectedCharacterId, setSelectedCharacterId] = useState(project?.characters[0]?.id ?? '')
   const [newChapterTitle, setNewChapterTitle] = useState('')
   const [records, setRecords] = useState<GenerationRecord[]>(() => listGenerationRecords(projectId))
 
@@ -173,10 +216,30 @@ export default function Workshop() {
     }
   }, [])
 
+  // 在工作台内切换作品时，重新载入对应作品的数据与状态。
+  useEffect(() => {
+    const nextProject = getProject(projectId)
+    setProject(nextProject)
+    setSelectedChapterId(nextProject?.chapters.at(-1)?.id ?? '')
+    setSelectedCharacterId(nextProject?.characters[0]?.id ?? '')
+    setPolishTarget('chapter')
+    setActiveType('worldview')
+    setRequirement('')
+    setResult('')
+    setRecords(listGenerationRecords(projectId))
+  }, [projectId])
+
   const selectedChapter = useMemo(
     () => project?.chapters.find((chapter) => chapter.id === selectedChapterId),
     [project, selectedChapterId],
   )
+
+  const selectedCharacter = useMemo(
+    () => project?.characters.find((character) => character.id === selectedCharacterId),
+    [project, selectedCharacterId],
+  )
+
+  const projectOptions = useMemo(() => listProjects(), [projectId])
 
   if (!project) {
     return (
@@ -209,8 +272,12 @@ export default function Workshop() {
   const handleGenerate = async () => {
     setGenerating(true)
     try {
-      const previousText =
-        activeType === 'continuation' || activeType === 'polish'
+      const isCharacterPolish = activeType === 'polish' && polishTarget === 'character'
+      const previousText = isCharacterPolish
+        ? selectedCharacter
+          ? formatCharacterProfile(selectedCharacter)
+          : ''
+        : activeType === 'continuation' || activeType === 'polish'
           ? selectedChapter?.content ?? ''
           : ''
 
@@ -220,7 +287,9 @@ export default function Workshop() {
         worldview: project.worldview,
         characters: characterSummary,
         previousText,
-        requirement: requirement.trim(),
+        requirement: isCharacterPolish
+          ? `${requirement.trim()}\n\n请保留「姓名 / 身份 / 目标 / 弱点 / 简介」的字段格式输出修改后的角色设定，直接输出结果，不要额外解释。`
+          : requirement.trim(),
       })
 
       if (!response.ok || !response.content) {
@@ -233,7 +302,10 @@ export default function Workshop() {
         id: crypto.randomUUID(),
         projectId: project.id,
         type: activeType,
-        prompt: requirement.trim(),
+        prompt:
+          isCharacterPolish && selectedCharacter
+            ? `角色设定修改｜${selectedCharacter.name}：${requirement.trim()}`
+            : requirement.trim(),
         result: response.content,
         createdAt: new Date().toISOString(),
       })
@@ -261,13 +333,15 @@ export default function Workshop() {
 
   const saveCharacter = () => {
     const parsed = parseCharacterResult(result)
+    const character = { id: crypto.randomUUID(), ...parsed }
     persistProject(
       {
         ...project,
-        characters: [...project.characters, { id: crypto.randomUUID(), ...parsed }],
+        characters: [...project.characters, character],
       },
       `角色「${parsed.name}」已保存`,
     )
+    setSelectedCharacterId(character.id)
   }
 
   const saveContinuation = () => {
@@ -293,8 +367,21 @@ export default function Workshop() {
     persistProject({ ...project, chapters }, '已替换所选章节正文')
   }
 
+  const saveCharacterPolish = () => {
+    if (!selectedCharacter) return
+    const profile = parseCharacterProfile(result)
+    const characters = project.characters.map((character) =>
+      character.id === selectedCharacter.id ? { ...character, ...profile } : character,
+    )
+    persistProject({ ...project, characters }, `角色「${selectedCharacter.name}」的设定已更新`)
+  }
+
   const generateDisabled =
-    generating || (activeType === 'polish' && !selectedChapter)
+    generating ||
+    (activeType === 'polish' &&
+      (polishTarget === 'chapter'
+        ? !selectedChapter
+        : !selectedCharacter || !requirement.trim()))
 
   const chapterSelect = (
     <label className="block">
@@ -317,12 +404,14 @@ export default function Workshop() {
     <main className="paper-texture min-h-screen bg-[#f4f0e7] text-stone-900">
       <header className="border-b border-stone-300/70 bg-[#f4f0e7]/95">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <Button asChild variant="ghost" className="text-stone-600 hover:bg-white/70 hover:text-teal-950">
-            <Link to={`/read/${project.id}`}>
-              <ArrowLeft className="size-4" aria-hidden="true" />
-              返回阅读页
-            </Link>
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button asChild variant="ghost" className="px-2 text-stone-600 hover:bg-white/70 hover:text-teal-950 sm:px-4">
+              <Link to={`/read/${project.id}`}>
+                <ArrowLeft className="size-4" aria-hidden="true" />
+                返回阅读页
+              </Link>
+            </Button>
+          </div>
           <div className="hidden text-center sm:block">
             <p className="font-serif-zh text-lg font-semibold">{project.title}</p>
             <p className="mt-0.5 text-xs text-stone-500">共创小说工坊 · AI 创作</p>
@@ -334,6 +423,21 @@ export default function Workshop() {
       </header>
 
       <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-10">
+        <label className="mb-6 flex items-center gap-2 text-sm text-stone-600">
+          <span className="shrink-0">当前作品</span>
+          <select
+            value={project.id}
+            onChange={(event) => navigate(`/write/${event.target.value}`)}
+            className="h-10 min-w-0 max-w-[16rem] rounded-lg border border-stone-300 bg-white px-2 text-sm text-stone-900 outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
+          >
+            {projectOptions.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.title}
+              </option>
+            ))}
+          </select>
+        </label>
+
         {aiStatus === null && (
           <div className="mb-6 rounded-xl border border-amber-300/80 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
             没能连上本地 AI 服务。先运行 <code className="rounded bg-amber-100 px-1">npm run dev:server</code>（或 <code className="rounded bg-amber-100 px-1">npm run dev:all</code>），再刷新本页面。
@@ -349,7 +453,7 @@ export default function Workshop() {
           <p className="text-sm tracking-[0.25em] text-teal-900">AI WORKSHOP</p>
           <h1 className="font-serif-zh mt-3 text-4xl font-semibold tracking-wide">创作工作台</h1>
           <p className="mt-4 max-w-3xl text-base leading-8 text-stone-600">
-            让 AI 帮你构思世界观、设计角色、续写章节和修改正文；生成结果都可以直接编辑，确认后再保存进作品。
+            让 AI 帮你构思世界观、设计角色、续写章节，以及修改章节正文或角色设定；生成结果都可以直接编辑，确认后再保存进作品。
           </p>
         </section>
 
@@ -372,6 +476,11 @@ export default function Workshop() {
           <div className="mt-6 rounded-2xl border border-stone-300/80 bg-white/70 p-5 shadow-sm sm:p-7">
             <TabsContent value="worldview" className="space-y-5">
               <ContextPanel title="当前世界观（将作为参考）" text={project.worldview} />
+              {!project.worldview.trim() && (
+                <p className="rounded-xl border border-stone-200 bg-white/80 px-4 py-3 text-sm leading-7 text-stone-600">
+                  这部作品还没有世界观。在下方写下题材、风格和想要的核心冲突，AI 会帮你写出第一版设定。
+                </p>
+              )}
               <RequirementBox
                 value={requirement}
                 onChange={setRequirement}
@@ -408,6 +517,11 @@ export default function Workshop() {
                 <ContextPanel title="当前世界观" text={project.worldview} />
                 <ContextPanel title="已有角色（生成时会避开重复）" text={characterSummary} />
               </div>
+              {project.characters.length === 0 && (
+                <p className="rounded-xl border border-stone-200 bg-white/80 px-4 py-3 text-sm leading-7 text-stone-600">
+                  这部作品还没有角色。填写角色要求，AI 会生成第一个角色；保存后会同步显示在阅读页。
+                </p>
+              )}
               <RequirementBox
                 value={requirement}
                 onChange={setRequirement}
@@ -494,22 +608,96 @@ export default function Workshop() {
             </TabsContent>
 
             <TabsContent value="polish" className="space-y-5">
-              {project.chapters.length > 0 ? (
-                chapterSelect
+              <div>
+                <span className="mb-2 block text-sm font-medium text-stone-700">修改对象</span>
+                <div
+                  role="group"
+                  aria-label="修改对象"
+                  className="inline-flex w-full gap-1 rounded-xl border border-stone-300 bg-white/70 p-1 sm:w-auto"
+                >
+                  {POLISH_TARGETS.map((target) => (
+                    <button
+                      key={target.value}
+                      type="button"
+                      aria-pressed={polishTarget === target.value}
+                      onClick={() => {
+                        if (target.value === polishTarget) return
+                        setPolishTarget(target.value)
+                        setRequirement('')
+                        setResult('')
+                      }}
+                      className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 sm:flex-none ${
+                        polishTarget === target.value
+                          ? 'bg-teal-900 text-white shadow-sm'
+                          : 'text-stone-600 hover:bg-white hover:text-teal-950'
+                      }`}
+                    >
+                      {target.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {polishTarget === 'chapter' ? (
+                <>
+                  {project.chapters.length > 0 ? (
+                    chapterSelect
+                  ) : (
+                    <p className="rounded-xl border border-stone-200 bg-white/80 px-4 py-3 text-sm leading-7 text-stone-600">
+                      这部作品还没有章节可修改。
+                    </p>
+                  )}
+                  <ContextPanel
+                    title="所选章节原文"
+                    text={selectedChapter?.content ?? ''}
+                  />
+                </>
+              ) : project.characters.length > 0 ? (
+                <>
+                  <label className="block">
+                    <span className="mb-2 block text-sm font-medium text-stone-700">选择要修改的角色</span>
+                    <select
+                      value={selectedCharacterId}
+                      onChange={(event) => {
+                        setSelectedCharacterId(event.target.value)
+                        setResult('')
+                      }}
+                      className="h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-base text-stone-900 outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
+                    >
+                      <option value="" disabled>请选择角色</option>
+                      {project.characters.map((character) => (
+                        <option key={character.id} value={character.id}>
+                          {character.identity ? `${character.name} · ${character.identity}` : character.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <ContextPanel
+                    title="当前角色设定（将作为修改原文）"
+                    text={selectedCharacter ? formatCharacterProfile(selectedCharacter) : ''}
+                  />
+                  {!selectedCharacter && (
+                    <p className="text-sm leading-6 text-amber-800">请先选择一个要修改的角色。</p>
+                  )}
+                </>
               ) : (
-                <p className="rounded-xl border border-stone-200 bg-white/80 px-4 py-3 text-sm leading-7 text-stone-600">
-                  这部作品还没有章节可修改。
+                <p className="rounded-xl border border-amber-300/80 bg-amber-50 px-4 py-3 text-sm leading-7 text-amber-900">
+                  这部作品还没有角色设定。可以先在「角色设定」里生成并保存一个角色，再回来修改。
                 </p>
               )}
-              <ContextPanel
-                title="所选章节原文"
-                text={selectedChapter?.content ?? ''}
-              />
+
               <RequirementBox
                 value={requirement}
                 onChange={setRequirement}
-                placeholder={TYPE_META.polish.placeholder}
+                placeholder={
+                  polishTarget === 'chapter'
+                    ? TYPE_META.polish.placeholder
+                    : '例如：把弱点写得更具体，让动机更可信，保留姓名和身份不变……'
+                }
               />
+              {polishTarget === 'character' && !requirement.trim() && (
+                <p className="text-sm leading-6 text-amber-800">请填写修改要求后再开始修改。</p>
+              )}
               <div>
                 <Button
                   type="button"
@@ -529,8 +717,8 @@ export default function Workshop() {
                 <ResultPanel
                   value={result}
                   onChange={setResult}
-                  onSave={savePolish}
-                  saveLabel="替换所选章节正文"
+                  onSave={polishTarget === 'chapter' ? savePolish : saveCharacterPolish}
+                  saveLabel={polishTarget === 'chapter' ? '替换所选章节正文' : '保存角色新设定'}
                   busy={saving}
                 />
               )}

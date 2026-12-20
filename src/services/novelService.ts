@@ -1,8 +1,12 @@
 import { sampleProjects } from '@/data/sampleData'
+import { DEFAULT_CATEGORIES } from '@/types/novel'
 import type { AiGenerateResult, GenerationRecord, GenerationRequest, NovelProject } from '@/types/novel'
 
 const PROJECT_STORAGE_KEY = 'co-writing-workshop.projects.v1'
 const GENERATION_STORAGE_KEY = 'co-writing-workshop.generations.v1'
+const CUSTOM_CATEGORY_STORAGE_KEY = 'co-writing-workshop.categories.v1'
+
+const presetCategorySet = new Set<string>(DEFAULT_CATEGORIES)
 
 function cloneSampleProjects() {
   return sampleProjects.map((project) => ({
@@ -74,6 +78,94 @@ export function saveProject(project: NovelProject) {
 
   writeProjects(projects)
   return project
+}
+
+/** 删除作品，并同步清理该作品关联的生成记录。 */
+export function deleteProject(projectId: string) {
+  writeProjects(readProjects().filter((project) => project.id !== projectId))
+
+  try {
+    const raw = window.localStorage.getItem(GENERATION_STORAGE_KEY)
+    if (!raw) return
+
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return
+
+    const records = (parsed as GenerationRecord[]).filter(
+      (record) => record.projectId !== projectId,
+    )
+    window.localStorage.setItem(GENERATION_STORAGE_KEY, JSON.stringify(records))
+  } catch {
+    // 生成记录清理失败不影响作品删除。
+  }
+}
+
+function readCustomCategories(): string[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_CATEGORY_STORAGE_KEY)
+    if (!raw) {
+      // 首次使用：把已有作品中使用过的自定义分类迁移进来。
+      const migrated = Array.from(
+        new Set(
+          readProjects()
+            .map((project) => project.category.trim())
+            .filter((category) => category && !presetCategorySet.has(category)),
+        ),
+      )
+      window.localStorage.setItem(CUSTOM_CATEGORY_STORAGE_KEY, JSON.stringify(migrated))
+      return migrated
+    }
+
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+
+    return Array.from(
+      new Set(
+        parsed
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter((item) => item && !presetCategorySet.has(item)),
+      ),
+    )
+  } catch {
+    return []
+  }
+}
+
+export function listCustomCategories(): string[] {
+  return readCustomCategories()
+}
+
+export function addCustomCategory(name: string): string[] {
+  const trimmed = name.trim()
+  if (!trimmed || presetCategorySet.has(trimmed)) return readCustomCategories()
+
+  const categories = new Set(readCustomCategories())
+  categories.add(trimmed)
+  const result = Array.from(categories)
+
+  try {
+    window.localStorage.setItem(CUSTOM_CATEGORY_STORAGE_KEY, JSON.stringify(result))
+  } catch {
+    // 分类登记失败不阻断作品保存。
+  }
+  return result
+}
+
+export function removeCustomCategory(name: string): string[] {
+  const trimmed = name.trim()
+  if (!trimmed || presetCategorySet.has(trimmed)) return readCustomCategories()
+
+  const used = readProjects().some((project) => project.category.trim() === trimmed)
+  if (used) return readCustomCategories()
+
+  const result = readCustomCategories().filter((category) => category !== trimmed)
+  try {
+    window.localStorage.setItem(CUSTOM_CATEGORY_STORAGE_KEY, JSON.stringify(result))
+  } catch {
+    // 写入失败时保持原状。
+  }
+  return result
 }
 
 export function listGenerationRecords(projectId: string): GenerationRecord[] {
