@@ -61,6 +61,7 @@ export default function AuthButton({ onAuthChanged }: AuthButtonProps) {
     setOpen(false)
     resetForm()
     onAuthChanged()
+    window.dispatchEvent(new Event('co-writing-workshop:auth-changed'))
     toast.success(
       pulled
         ? `已登录，欢迎回来，${result.user.username}（已从云端恢复你的作品）`
@@ -72,6 +73,7 @@ export default function AuthButton({ onAuthChanged }: AuthButtonProps) {
     logout()
     setUser(null)
     onAuthChanged()
+    window.dispatchEvent(new Event('co-writing-workshop:auth-changed'))
     toast.success('已退出登录，作品仍保留在本机。')
   }
 
