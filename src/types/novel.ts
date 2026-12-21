@@ -32,6 +32,8 @@ export interface NovelProject {
   isFavorite?: boolean
   /** 收藏时间戳；未收藏或历史收藏数据可能缺省。 */
   favoritedAt?: number
+  /** 阅读主题 id（themes.ts 中的主题）；未设置时按分类和标题自动匹配。 */
+  themeId?: string
   author: string
   characters: NovelCharacter[]
   chapters: NovelChapter[]

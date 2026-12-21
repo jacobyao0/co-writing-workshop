@@ -14,8 +14,9 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import ShareDialog from '@/components/ShareDialog'
 import { countCharacters, formatDate } from '@/components/NovelCard'
-import { getProject } from '@/services/novelService'
+import { getProject, updateProjectTheme } from '@/services/novelService'
 import type { NovelChapter, NovelProject } from '@/types/novel'
+import { getThemeForProject, READER_THEMES, themeBackgroundStyle, themeVars } from '@/themes'
 
 function ProjectDetails({ project }: { project: NovelProject }) {
   return (
@@ -63,9 +64,18 @@ function ProjectDetails({ project }: { project: NovelProject }) {
   )
 }
 
-function ReaderHeader({ project }: { project: NovelProject }) {
+function ReaderHeader({
+  project,
+  onThemeChange,
+}: {
+  project: NovelProject
+  onThemeChange: (themeId: string) => void
+}) {
   return (
-    <header className="border-b border-stone-300/70 bg-[#f4f0e7]/95">
+    <header
+      className="border-b border-stone-300/70"
+      style={{ background: 'rgba(255, 255, 255, 0.55)', backdropFilter: 'blur(10px)' }}
+    >
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
         <Button asChild variant="ghost" className="text-stone-600 hover:bg-white/70 hover:text-teal-950">
           <Link to="/">
@@ -78,6 +88,19 @@ function ReaderHeader({ project }: { project: NovelProject }) {
           <p className="mt-0.5 text-xs text-stone-500">共创小说工坊 · 阅读模式</p>
         </div>
         <div className="flex items-center gap-2">
+          <label className="hidden items-center gap-1.5 md:flex">
+            <span className="text-xs text-stone-500">主题</span>
+            <select
+              value={project.themeId ?? 'auto'}
+              onChange={(event) => onThemeChange(event.target.value)}
+              className="h-9 rounded-lg border border-stone-300 bg-white/80 px-2 text-sm text-stone-700 outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
+            >
+              <option value="auto">自动匹配</option>
+              {READER_THEMES.map((theme) => (
+                <option key={theme.id} value={theme.id}>{theme.name}</option>
+              ))}
+            </select>
+          </label>
           <Badge className="hidden border-teal-900/20 bg-teal-900/10 text-teal-950 sm:inline-flex">
             {project.category}
           </Badge>
@@ -136,7 +159,8 @@ function ChapterNavigation({
 
 export default function Reader() {
   const { projectId = '' } = useParams()
-  const project = useMemo(() => getProject(projectId), [projectId])
+  const [refreshTick, setRefreshTick] = useState(0)
+  const project = useMemo(() => getProject(projectId), [projectId, refreshTick])
   const [activeChapterId, setActiveChapterId] = useState(project?.chapters[0]?.id ?? '')
 
   if (!project) {
@@ -157,6 +181,12 @@ export default function Reader() {
     )
   }
 
+  const theme = getThemeForProject(project)
+  const handleThemeChange = (value: string) => {
+    updateProjectTheme(project.id, value === 'auto' ? undefined : value)
+    setRefreshTick((tick) => tick + 1)
+  }
+
   const activeChapterIndex = Math.max(
     0,
     project.chapters.findIndex((chapter) => chapter.id === activeChapterId),
@@ -170,12 +200,15 @@ export default function Reader() {
 
   if (!activeChapter) {
     return (
-      <main className="paper-texture min-h-screen bg-[#f4f0e7] text-stone-900">
-        <ReaderHeader project={project} />
+      <main className="paper-texture min-h-screen text-stone-900" style={{ ...themeBackgroundStyle(theme), ...themeVars(theme) }}>
+        <ReaderHeader project={project} onThemeChange={handleThemeChange} />
         <div className="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-          <section className="rounded-2xl border border-stone-300/70 bg-[#fffdf7]/95 px-6 py-12 text-center shadow-[0_16px_45px_rgba(62,62,47,0.08)]">
+          <section
+            className="rounded-2xl border border-stone-300/70 px-6 py-12 text-center shadow-[0_16px_45px_rgba(62,62,47,0.08)]"
+            style={{ background: 'var(--t-card)' }}
+          >
             <BookOpenText className="mx-auto size-10 text-teal-900" aria-hidden="true" />
-            <p className="mt-4 text-sm tracking-[0.3em] text-teal-900">尚未开篇</p>
+            <p className="mt-4 text-sm tracking-[0.3em]" style={{ color: 'var(--t-accent)' }}>尚未开篇</p>
             <h1 className="font-serif-zh mt-3 text-3xl font-semibold sm:text-4xl">
               《{project.title}》还没有章节
             </h1>
@@ -207,12 +240,12 @@ export default function Reader() {
   const nextChapter = project.chapters[activeChapterIndex + 1]
 
   return (
-    <main className="paper-texture min-h-screen bg-[#f4f0e7] text-stone-900">
-      <ReaderHeader project={project} />
+    <main className="paper-texture min-h-screen text-stone-900" style={{ ...themeBackgroundStyle(theme), ...themeVars(theme) }}>
+      <ReaderHeader project={project} onThemeChange={handleThemeChange} />
 
       <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10">
         <section className="mb-8 border-b border-stone-300/70 pb-7">
-          <p className="text-sm tracking-[0.25em] text-teal-900">正在阅读</p>
+          <p className="text-sm tracking-[0.25em]" style={{ color: 'var(--t-accent)' }}>正在阅读</p>
           <h1 className="font-serif-zh mt-3 text-4xl font-semibold tracking-wide sm:text-5xl">{project.title}</h1>
           <p className="mt-4 max-w-3xl text-base leading-8 text-stone-600">
             {project.description.trim() || '（暂无简介）'}
@@ -256,15 +289,18 @@ export default function Reader() {
               </select>
             </label>
 
-            <article className="rounded-2xl border border-stone-300/70 bg-[#fffdf7]/95 px-5 py-8 shadow-[0_16px_45px_rgba(62,62,47,0.08)] sm:px-10 sm:py-12">
+            <article
+              className="rounded-2xl border border-stone-300/70 px-5 py-8 shadow-[0_16px_45px_rgba(62,62,47,0.08)] sm:px-10 sm:py-12"
+              style={{ background: 'var(--t-card)' }}
+            >
               <div className="mx-auto max-w-[42rem]">
-                <p className="text-center text-sm tracking-[0.3em] text-teal-900">
+                <p className="text-center text-sm tracking-[0.3em]" style={{ color: 'var(--t-accent)' }}>
                   CHAPTER {String(activeChapterIndex + 1).padStart(2, '0')}
                 </p>
                 <h2 className="font-serif-zh mt-4 text-center text-3xl font-semibold tracking-wide sm:text-4xl">
                   {activeChapter.title}
                 </h2>
-                <div className="mx-auto mt-6 h-px w-16 bg-teal-900/35" />
+                <div className="mx-auto mt-6 h-px w-16" style={{ background: 'var(--t-accent)', opacity: 0.35 }} />
 
                 <div className="chapter-content font-serif-zh mt-9 space-y-7 text-[1.125rem] leading-[2.05] tracking-[0.025em] text-stone-800">
                   {activeChapter.content.split(/\n\n+/).map((paragraph, index) => (

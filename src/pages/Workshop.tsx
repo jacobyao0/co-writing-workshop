@@ -33,6 +33,7 @@ import {
   type AiServiceStatus,
 } from '@/services/novelService'
 import type { GenerationRecord, GenerationType, NovelCharacter, NovelProject } from '@/types/novel'
+import { getThemeForProject, themeBackgroundStyle, themeVars } from '@/themes'
 
 type PolishTarget = 'chapter' | 'character'
 
@@ -163,7 +164,10 @@ function ResultPanel({
   extra?: ReactNode
 }) {
   return (
-    <section className="space-y-3 rounded-xl border border-teal-900/20 bg-[#fffdf7] p-4">
+    <section
+      className="space-y-3 rounded-xl border border-teal-900/20 p-4"
+      style={{ background: 'var(--t-card)' }}
+    >
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-serif-zh text-lg font-semibold text-teal-900">生成结果</h3>
         <p className="text-xs text-stone-500">可以直接编辑后再保存</p>
@@ -400,9 +404,17 @@ export default function Workshop() {
     </label>
   )
 
+  const workshopTheme = getThemeForProject(project)
+
   return (
-    <main className="paper-texture min-h-screen bg-[#f4f0e7] text-stone-900">
-      <header className="border-b border-stone-300/70 bg-[#f4f0e7]/95">
+    <main
+      className="paper-texture min-h-screen text-stone-900"
+      style={{ ...themeBackgroundStyle(workshopTheme), ...themeVars(workshopTheme) }}
+    >
+      <header
+        className="border-b border-stone-300/70"
+        style={{ background: 'rgba(255, 255, 255, 0.55)', backdropFilter: 'blur(10px)' }}
+      >
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
           <div className="flex items-center gap-1">
             <Button asChild variant="ghost" className="px-2 text-stone-600 hover:bg-white/70 hover:text-teal-950 sm:px-4">

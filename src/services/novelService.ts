@@ -82,6 +82,21 @@ export function saveProject(project: NovelProject) {
   return project
 }
 
+/** 更新作品的阅读主题；themeId 传 undefined 表示恢复自动匹配。 */
+export function updateProjectTheme(projectId: string, themeId: string | undefined) {
+  const projects = readProjects()
+  const project = projects.find((item) => item.id === projectId)
+  if (!project) return
+
+  if (themeId) {
+    project.themeId = themeId
+  } else {
+    delete project.themeId
+  }
+  project.updatedAt = new Date().toISOString()
+  writeProjects(projects)
+}
+
 /** 删除作品，并同步清理该作品关联的生成记录。 */
 export function deleteProject(projectId: string) {
   writeProjects(readProjects().filter((project) => project.id !== projectId))
