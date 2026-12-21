@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { PenLine, RotateCcw, Search, Settings2, Sparkles, Trash2 } from 'lucide-react'
 import NewProjectDialog from '@/components/NewProjectDialog'
 import NovelCard, { countCharacters } from '@/components/NovelCard'
+import AuthButton from '@/components/AuthButton'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -157,6 +158,12 @@ export default function Home() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <AuthButton
+              onAuthChanged={() => {
+                setProjects(listProjects())
+                setCustomCategories(listCustomCategories())
+              }}
+            />
             <Button
               asChild
               variant="outline"

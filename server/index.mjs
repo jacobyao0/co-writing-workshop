@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import express from 'express'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -86,7 +87,162 @@ function buildPrompt({ type, worldview, characters, previousText, requirement })
 }
 
 const app = express()
-app.use(express.json({ limit: '256kb' }))
+app.use(express.json({ limit: '2mb' }))
+
+/* ---------------- 账号系统：注册 / 登录 / 云端数据同步 ----------------
+ * 密码用 scrypt 加盐哈希存储，绝不保存明文；
+ * 登录令牌为 HMAC-SHA256 签名的 JSON（含过期时间），无状态、可校验；
+ * 每个账号的作品数据单独存在一个 JSON 文件里（data/userdata/<uid>.json）。
+ */
+
+const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 天
+const dataDir = join(root, 'data')
+const usersFile = join(dataDir, 'users.json')
+const userDataDir = join(dataDir, 'userdata')
+
+function loadUsers() {
+  try {
+    if (!existsSync(usersFile)) return []
+    const parsed = JSON.parse(readFileSync(usersFile, 'utf8'))
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function saveUsers(users) {
+  mkdirSync(dataDir, { recursive: true })
+  writeFileSync(usersFile, JSON.stringify(users, null, 2))
+}
+
+function hashPassword(password) {
+  const salt = randomBytes(16).toString('hex')
+  const hash = scryptSync(password, salt, 64).toString('hex')
+  return `scrypt$${salt}$${hash}`
+}
+
+function verifyPassword(password, stored) {
+  const parts = String(stored).split('$')
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false
+  const expected = Buffer.from(parts[2], 'hex')
+  const actual = scryptSync(password, parts[1], 64)
+  return expected.length === actual.length && timingSafeEqual(expected, actual)
+}
+
+function authSecret() {
+  if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET
+  // 本地开发默认值：仅用于未配置时的本机演示，生产环境务必在 .env 里设置 AUTH_SECRET。
+  return 'co-writing-workshop-dev-secret'
+}
+
+function signToken(uid) {
+  const payload = Buffer.from(JSON.stringify({ uid, exp: Date.now() + TOKEN_TTL_MS })).toString(
+    'base64url',
+  )
+  const sig = createHmac('sha256', authSecret()).update(payload).digest('base64url')
+  return `${payload}.${sig}`
+}
+
+function verifyToken(token) {
+  const [payload, sig] = String(token).split('.')
+  if (!payload || !sig) return null
+  const expected = createHmac('sha256', authSecret()).update(payload).digest()
+  const actual = Buffer.from(sig, 'base64url')
+  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
+    if (!data.uid || typeof data.exp !== 'number' || data.exp < Date.now()) return null
+    return data.uid
+  } catch {
+    return null
+  }
+}
+
+function authenticate(req, res, next) {
+  const header = req.headers.authorization ?? ''
+  const uid = verifyToken(header.startsWith('Bearer ') ? header.slice(7) : '')
+  if (!uid) {
+    return res.status(401).json({ error: '未登录或登录已过期，请重新登录。' })
+  }
+  const user = loadUsers().find((item) => item.id === uid)
+  if (!user) {
+    return res.status(401).json({ error: '账号不存在，请重新登录。' })
+  }
+  req.user = { id: user.id, username: user.username }
+  next()
+}
+
+function validateCredentials(username, password) {
+  if (!/^[\w一-龥]{2,20}$/.test(username)) {
+    return '用户名需为 2-20 位字母、数字、下划线或中文。'
+  }
+  if (typeof password !== 'string' || password.length < 6 || password.length > 64) {
+    return '密码长度需为 6-64 位。'
+  }
+  return ''
+}
+
+app.post('/api/auth/register', (req, res) => {
+  const { username = '', password = '' } = req.body ?? {}
+  const message = validateCredentials(String(username).trim(), password)
+  if (message) return res.status(400).json({ error: message })
+
+  const name = String(username).trim()
+  const users = loadUsers()
+  if (users.some((item) => item.username === name)) {
+    return res.status(409).json({ error: '该用户名已被注册。' })
+  }
+
+  const user = { id: randomBytes(8).toString('hex'), username: name, pass: hashPassword(password), createdAt: new Date().toISOString() }
+  users.push(user)
+  saveUsers(users)
+  res.json({ token: signToken(user.id), user: { id: user.id, username: user.username } })
+})
+
+app.post('/api/auth/login', (req, res) => {
+  const { username = '', password = '' } = req.body ?? {}
+  const user = loadUsers().find((item) => item.username === String(username).trim())
+  if (!user || !verifyPassword(password, user.pass)) {
+    return res.status(401).json({ error: '用户名或密码不正确。' })
+  }
+  res.json({ token: signToken(user.id), user: { id: user.id, username: user.username } })
+})
+
+app.get('/api/auth/me', authenticate, (req, res) => {
+  res.json({ user: req.user })
+})
+
+function userDataFile(uid) {
+  return join(userDataDir, `${uid}.json`)
+}
+
+app.get('/api/user/data', authenticate, (req, res) => {
+  try {
+    const file = userDataFile(req.user.id)
+    if (!existsSync(file)) return res.json({ projects: [], generations: [], categories: [] })
+    res.json(JSON.parse(readFileSync(file, 'utf8')))
+  } catch {
+    res.status(500).json({ error: '读取云端数据失败。' })
+  }
+})
+
+app.put('/api/user/data', authenticate, (req, res) => {
+  try {
+    const body = req.body ?? {}
+    mkdirSync(userDataDir, { recursive: true })
+    writeFileSync(
+      userDataFile(req.user.id),
+      JSON.stringify({
+        projects: Array.isArray(body.projects) ? body.projects : [],
+        generations: Array.isArray(body.generations) ? body.generations : [],
+        categories: Array.isArray(body.categories) ? body.categories : [],
+      }),
+    )
+    res.json({ ok: true })
+  } catch {
+    res.status(500).json({ error: '保存云端数据失败。' })
+  }
+})
 
 app.get('/api/health', (_req, res) => {
   res.json({
