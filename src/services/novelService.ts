@@ -1,4 +1,5 @@
 import { sampleProjects } from '@/data/sampleData'
+import { scheduleCloudSync } from '@/services/syncService'
 import { DEFAULT_CATEGORIES } from '@/types/novel'
 import type { AiGenerateResult, GenerationRecord, GenerationRequest, NovelProject } from '@/types/novel'
 
@@ -56,6 +57,7 @@ function readProjects(): NovelProject[] {
 
 function writeProjects(projects: NovelProject[]) {
   window.localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(projects))
+  scheduleCloudSync()
 }
 
 export function listProjects(): NovelProject[] {
@@ -98,6 +100,8 @@ export function deleteProject(projectId: string) {
   } catch {
     // 生成记录清理失败不影响作品删除。
   }
+
+  scheduleCloudSync()
 }
 
 function readCustomCategories(): string[] {
@@ -149,6 +153,7 @@ export function addCustomCategory(name: string): string[] {
   } catch {
     // 分类登记失败不阻断作品保存。
   }
+  scheduleCloudSync()
   return result
 }
 
@@ -165,6 +170,7 @@ export function removeCustomCategory(name: string): string[] {
   } catch {
     // 写入失败时保持原状。
   }
+  scheduleCloudSync()
   return result
 }
 
@@ -189,6 +195,8 @@ export function saveGenerationRecord(record: GenerationRecord) {
   } catch {
     // 写入失败时不阻断阅读功能；真实存储方案由数据模块统一处理。
   }
+
+  scheduleCloudSync()
 }
 
 export interface AiServiceStatus {
