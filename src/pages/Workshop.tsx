@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
@@ -23,6 +23,16 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  buildContinuationContext,
+  checkContinuationConsistency,
+  extractChapterTail,
+} from '@/lib/storyMemory'
+import {
+  ensureStoryMemory,
+  refreshChapterMemory,
+} from '@/services/storyMemoryService'
+import {
+  generateContinuationStream,
   generateNovelContent,
   getAiStatus,
   getProject,
@@ -154,6 +164,7 @@ function ResultPanel({
   onSave,
   saveLabel,
   busy,
+  readOnly = false,
   extra,
 }: {
   value: string
@@ -161,6 +172,7 @@ function ResultPanel({
   onSave: () => void
   saveLabel: string
   busy: boolean
+  readOnly?: boolean
   extra?: ReactNode
 }) {
   return (
@@ -175,6 +187,8 @@ function ResultPanel({
       <Textarea
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        readOnly={readOnly}
+        placeholder="AI 生成的内容会逐字出现在这里，可以直接编辑后再保存"
         rows={11}
         className="min-h-64 resize-y border-stone-300 bg-white font-serif-zh text-base leading-8 text-stone-800"
       />
@@ -209,6 +223,37 @@ export default function Workshop() {
   const [selectedCharacterId, setSelectedCharacterId] = useState(project?.characters[0]?.id ?? '')
   const [newChapterTitle, setNewChapterTitle] = useState('')
   const [records, setRecords] = useState<GenerationRecord[]>(() => listGenerationRecords(projectId))
+  const [stage, setStage] = useState<'idle' | 'memory' | 'writing' | 'ledger'>('idle')
+  const [streamChars, setStreamChars] = useState(0)
+  const streamBufferRef = useRef('')
+  const flushTimerRef = useRef<number | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+
+  const flushStream = () => {
+    if (flushTimerRef.current !== null) {
+      window.clearTimeout(flushTimerRef.current)
+      flushTimerRef.current = null
+    }
+    setResult(streamBufferRef.current)
+    setStreamChars(streamBufferRef.current.length)
+  }
+
+  // 流式增量按 120ms 合并刷新，避免每个 token 都触发一次整页渲染。
+  const scheduleFlush = () => {
+    if (flushTimerRef.current !== null) return
+    flushTimerRef.current = window.setTimeout(() => {
+      flushTimerRef.current = null
+      setResult(streamBufferRef.current)
+      setStreamChars(streamBufferRef.current.length)
+    }, 120)
+  }
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort()
+      if (flushTimerRef.current !== null) window.clearTimeout(flushTimerRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -222,6 +267,7 @@ export default function Workshop() {
 
   // 在工作台内切换作品时，重新载入对应作品的数据与状态。
   useEffect(() => {
+    abortRef.current?.abort()
     const nextProject = getProject(projectId)
     setProject(nextProject)
     setSelectedChapterId(nextProject?.chapters.at(-1)?.id ?? '')
@@ -230,7 +276,29 @@ export default function Workshop() {
     setActiveType('worldview')
     setRequirement('')
     setResult('')
+    setStage('idle')
+    setStreamChars(0)
     setRecords(listGenerationRecords(projectId))
+  }, [projectId])
+
+  // 进入工作台就在后台预检记忆：缺摘要/台账的老作品提前补全，点续写时直接读缓存。
+  useEffect(() => {
+    if (!projectId) return
+    let alive = true
+    void ensureStoryMemory(projectId)
+      .then(() => {
+        if (!alive) return
+        // 读取完成后的最新记忆，避免预检期间刚保存的章节被旧快照覆盖。
+        const latest = getProject(projectId)
+        if (!latest?.memory) return
+        setProject((current) =>
+          current && current.id === latest.id ? { ...current, memory: latest.memory } : current,
+        )
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
   }, [projectId])
 
   const selectedChapter = useMemo(
@@ -277,13 +345,79 @@ export default function Workshop() {
     setGenerating(true)
     try {
       const isCharacterPolish = activeType === 'polish' && polishTarget === 'character'
-      const previousText = isCharacterPolish
-        ? selectedCharacter
-          ? formatCharacterProfile(selectedCharacter)
-          : ''
-        : activeType === 'continuation' || activeType === 'polish'
-          ? selectedChapter?.content ?? ''
-          : ''
+      const effectiveRequirement = isCharacterPolish
+        ? `${requirement.trim()}\n\n请保留「姓名 / 身份 / 目标 / 弱点 / 简介」的字段格式输出修改后的角色设定，直接输出结果，不要额外解释。`
+        : requirement.trim()
+
+      if (activeType === 'continuation') {
+        // 只读缓存里的长期记忆；补摘要/台账已在进入工作台时后台完成，这里不再等待。
+        const fresh = getProject(project.id) ?? project
+        setStage('memory')
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+        const anchorChapter = fresh.chapters.find((chapter) => chapter.id === selectedChapterId)
+        const memoryContext = buildContinuationContext(
+          fresh,
+          fresh.memory,
+          effectiveRequirement,
+          anchorChapter,
+        )
+        const previousText = anchorChapter ? extractChapterTail(anchorChapter.content) : ''
+
+        streamBufferRef.current = ''
+        setStreamChars(0)
+        flushStream()
+        setStage('writing')
+
+        const controller = new AbortController()
+        abortRef.current = controller
+        const response = await generateContinuationStream(
+          {
+            type: 'continuation',
+            projectId: project.id,
+            // 续写只发送裁剪后的长期记忆，避免把全部历史与全部角色直接塞进提示词。
+            worldview: '',
+            characters: '',
+            previousText,
+            requirement: effectiveRequirement,
+            memoryContext,
+          },
+          {
+            signal: controller.signal,
+            onDelta: (delta) => {
+              streamBufferRef.current += delta
+              scheduleFlush()
+            },
+          },
+        )
+        if (abortRef.current === controller) abortRef.current = null
+        flushStream()
+        // 离开页面导致的主动中止不再弹错误提示。
+        if (controller.signal.aborted) return
+
+        if (!response.ok || !response.content) {
+          toast.error(response.error ?? '生成失败，请稍后重试')
+          return
+        }
+
+        saveGenerationRecord({
+          id: crypto.randomUUID(),
+          projectId: project.id,
+          type: 'continuation',
+          prompt: requirement.trim(),
+          result: response.content,
+          createdAt: new Date().toISOString(),
+        })
+        refreshRecords()
+        toast.success('生成完成，可以直接编辑后再保存')
+        return
+      }
+
+      let previousText = ''
+      if (isCharacterPolish) {
+        previousText = selectedCharacter ? formatCharacterProfile(selectedCharacter) : ''
+      } else if (activeType === 'polish') {
+        previousText = selectedChapter?.content ?? ''
+      }
 
       const response = await generateNovelContent({
         type: activeType,
@@ -291,9 +425,7 @@ export default function Workshop() {
         worldview: project.worldview,
         characters: characterSummary,
         previousText,
-        requirement: isCharacterPolish
-          ? `${requirement.trim()}\n\n请保留「姓名 / 身份 / 目标 / 弱点 / 简介」的字段格式输出修改后的角色设定，直接输出结果，不要额外解释。`
-          : requirement.trim(),
+        requirement: effectiveRequirement,
       })
 
       if (!response.ok || !response.content) {
@@ -317,13 +449,20 @@ export default function Workshop() {
       toast.success('生成完成，可以直接编辑后再保存')
     } finally {
       setGenerating(false)
+      setStage((current) => (current === 'writing' || current === 'memory' ? 'idle' : current))
     }
   }
 
   const persistProject = (next: NovelProject, message: string) => {
     setSaving(true)
     try {
-      const saved = saveProject({ ...next, updatedAt: new Date().toISOString() })
+      // 任何表单保存都不能丢掉后台刚更新的故事记忆。
+      const latestMemory = getProject(next.id)?.memory
+      const saved = saveProject({
+        ...next,
+        memory: next.memory ?? latestMemory,
+        updatedAt: new Date().toISOString(),
+      })
       setProject(saved)
       toast.success(message)
     } finally {
@@ -359,6 +498,22 @@ export default function Workshop() {
     persistProject({ ...project, chapters: [...project.chapters, chapter] }, `新章节「${title}」已保存`)
     setSelectedChapterId(chapter.id)
     setNewChapterTitle('')
+    // 正文保存已完成；摘要、台账、lastChapterTail 与一致性检查全部转到后台。
+    setStage('ledger')
+    void (async () => {
+      try {
+        const latest = getProject(project.id)
+        const issues = latest ? checkContinuationConsistency(chapter.content, latest, latest.memory) : []
+        await refreshChapterMemory(project.id, chapter.id)
+        if (issues.length > 0) {
+          toast.warning('续写已保存，有一致性提示', { description: issues.join('；') })
+        }
+      } catch {
+        // 记忆更新失败不影响正文保存与展示。
+      } finally {
+        setStage((current) => (current === 'ledger' ? 'idle' : current))
+      }
+    })()
   }
 
   const savePolish = () => {
@@ -369,6 +524,7 @@ export default function Workshop() {
         : chapter,
     )
     persistProject({ ...project, chapters }, '已替换所选章节正文')
+    void refreshChapterMemory(project.id, selectedChapter.id)
   }
 
   const saveCharacterPolish = () => {
@@ -435,11 +591,12 @@ export default function Workshop() {
       </header>
 
       <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-10">
-        <label className="mb-6 flex items-center gap-2 text-sm text-stone-600">
-          <span className="shrink-0">当前作品</span>
+        <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-stone-300/80 bg-white/70 px-4 py-3">
+          <span className="text-xs font-medium tracking-[0.2em] text-teal-900">当前作品</span>
           <select
             value={project.id}
             onChange={(event) => navigate(`/write/${event.target.value}`)}
+            aria-label="切换当前作品"
             className="h-10 min-w-0 max-w-[16rem] rounded-lg border border-stone-300 bg-white px-2 text-sm text-stone-900 outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
           >
             {projectOptions.map((item) => (
@@ -448,7 +605,8 @@ export default function Workshop() {
               </option>
             ))}
           </select>
-        </label>
+          <span className="text-xs text-stone-500">切换后会自动载入对应章节、角色与长期记忆</span>
+        </div>
 
         {aiStatus === null && (
           <div className="mb-6 rounded-xl border border-amber-300/80 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
@@ -597,13 +755,27 @@ export default function Workshop() {
                   {generating ? 'AI 正在创作…' : '续写下一章'}
                 </Button>
               </div>
-              {result && (
+              {stage !== 'idle' && (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-center gap-2 rounded-lg bg-teal-900/5 px-3 py-2 text-sm text-teal-900"
+                >
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  {stage === 'memory' && '正在读取长期记忆…'}
+                  {stage === 'writing' &&
+                    (streamChars > 0 ? `正在生成正文…已写 ${streamChars} 字` : '正在生成正文…等待首字')}
+                  {stage === 'ledger' && '正在后台更新摘要与台账…'}
+                </p>
+              )}
+              {(result || (activeType === 'continuation' && generating)) && (
                 <ResultPanel
                   value={result}
                   onChange={setResult}
                   onSave={saveContinuation}
                   saveLabel="添加为新章节"
                   busy={saving}
+                  readOnly={generating}
                   extra={
                     <label className="block">
                       <span className="mb-2 block text-sm font-medium text-stone-700">新章节标题</span>

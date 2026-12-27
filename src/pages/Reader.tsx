@@ -13,12 +13,15 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import ShareDialog from '@/components/ShareDialog'
+import ReaderWallpaper from '@/components/ReaderWallpaper'
 import { countCharacters, formatDate } from '@/components/NovelCard'
 import { getProject, updateProjectTheme } from '@/services/novelService'
 import type { NovelChapter, NovelProject } from '@/types/novel'
 import { getThemeForProject, READER_THEMES, themeBackgroundStyle, themeVars } from '@/themes'
 
 function ProjectDetails({ project }: { project: NovelProject }) {
+  const solidCard = { background: 'rgba(255, 253, 248, 0.97)' }
+
   return (
     <div className="space-y-6">
       <section>
@@ -37,13 +40,20 @@ function ProjectDetails({ project }: { project: NovelProject }) {
           <h2 className="font-serif-zh text-lg font-semibold">主要角色</h2>
         </div>
         {project.characters.length === 0 ? (
-          <p className="rounded-xl border border-stone-300/80 bg-white/60 px-4 py-3 text-sm leading-6 text-stone-600">
+          <p
+            className="rounded-xl border border-stone-300/80 px-4 py-3 text-sm leading-6 text-stone-600"
+            style={solidCard}
+          >
             （暂无角色设定）
           </p>
         ) : (
           <div className="space-y-4">
             {project.characters.map((character) => (
-              <details key={character.id} className="group rounded-xl border border-stone-300/80 bg-white/60 px-4 py-3">
+              <details
+                key={character.id}
+                className="group rounded-xl border border-stone-300/80 px-4 py-3"
+                style={solidCard}
+              >
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-stone-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700">
                   <span>{character.name}</span>
                   <span className="text-xs font-normal text-stone-500 group-open:hidden">展开</span>
@@ -74,7 +84,7 @@ function ReaderHeader({
   return (
     <header
       className="border-b border-stone-300/70"
-      style={{ background: 'rgba(255, 255, 255, 0.55)', backdropFilter: 'blur(10px)' }}
+      style={{ background: 'rgba(255, 253, 248, 0.95)', backdropFilter: 'blur(10px)' }}
     >
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
         <Button asChild variant="ghost" className="text-stone-600 hover:bg-white/70 hover:text-teal-950">
@@ -143,8 +153,9 @@ function ChapterNavigation({
             className={`w-full rounded-xl border px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2 ${
               active
                 ? 'border-teal-900 bg-teal-900 text-white shadow-sm'
-                : 'border-transparent bg-white/55 text-stone-600 hover:border-teal-900/25 hover:bg-white hover:text-teal-950'
+                : 'border-transparent text-stone-600 hover:border-teal-900/25 hover:text-teal-950'
             }`}
+            style={active ? undefined : { background: 'rgba(255, 253, 248, 0.96)' }}
           >
             <span className={`block text-xs ${active ? 'text-teal-100' : 'text-stone-400'}`}>
               第 {index + 1} 章
@@ -200,37 +211,43 @@ export default function Reader() {
 
   if (!activeChapter) {
     return (
-      <main className="paper-texture min-h-screen text-stone-900" style={{ ...themeBackgroundStyle(theme), ...themeVars(theme) }}>
-        <ReaderHeader project={project} onThemeChange={handleThemeChange} />
-        <div className="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-          <section
-            className="rounded-2xl border border-stone-300/70 px-6 py-12 text-center shadow-[0_16px_45px_rgba(62,62,47,0.08)]"
-            style={{ background: 'var(--t-card)' }}
-          >
-            <BookOpenText className="mx-auto size-10 text-teal-900" aria-hidden="true" />
-            <p className="mt-4 text-sm tracking-[0.3em]" style={{ color: 'var(--t-accent)' }}>尚未开篇</p>
-            <h1 className="font-serif-zh mt-3 text-3xl font-semibold sm:text-4xl">
-              《{project.title}》还没有章节
-            </h1>
-            <p className="mx-auto mt-4 max-w-xl text-sm leading-7 text-stone-600">
-              先去创作工作台生成世界观、角色和第一章，保存后回到这里就能正常阅读；也可以先分享当前设定。
-            </p>
-            <div className="mt-7 flex flex-wrap justify-center gap-3">
-              <Button asChild className="bg-teal-900 text-white hover:bg-teal-800">
-                <Link to={`/write/${project.id}`}>
-                  <Wand2 className="size-4" aria-hidden="true" />
-                  去创作工作台
-                </Link>
-              </Button>
-              <Button asChild variant="outline" className="border-stone-300 bg-white/70 text-stone-700 hover:bg-white">
-                <Link to="/">返回作品库</Link>
-              </Button>
-            </div>
-          </section>
+      <main className="paper-texture relative min-h-screen text-stone-900" style={{ ...themeBackgroundStyle(theme), ...themeVars(theme) }}>
+        <ReaderWallpaper key={project.id} project={project} theme={theme} />
+        <div className="relative z-10">
+          <ReaderHeader project={project} onThemeChange={handleThemeChange} />
+          <div className="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
+            <section
+              className="rounded-2xl border border-stone-300/70 px-6 py-12 text-center shadow-[0_16px_45px_rgba(62,62,47,0.08)]"
+              style={{ background: 'var(--t-card)' }}
+            >
+              <BookOpenText className="mx-auto size-10 text-teal-900" aria-hidden="true" />
+              <p className="mt-4 text-sm tracking-[0.3em]" style={{ color: 'var(--t-accent)' }}>尚未开篇</p>
+              <h1 className="font-serif-zh mt-3 text-3xl font-semibold sm:text-4xl">
+                《{project.title}》还没有章节
+              </h1>
+              <p className="mx-auto mt-4 max-w-xl text-sm leading-7 text-stone-600">
+                先去创作工作台生成世界观、角色和第一章，保存后回到这里就能正常阅读；也可以先分享当前设定。
+              </p>
+              <div className="mt-7 flex flex-wrap justify-center gap-3">
+                <Button asChild className="bg-teal-900 text-white hover:bg-teal-800">
+                  <Link to={`/write/${project.id}`}>
+                    <Wand2 className="size-4" aria-hidden="true" />
+                    去创作工作台
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" className="border-stone-300 bg-white/70 text-stone-700 hover:bg-white">
+                  <Link to="/">返回作品库</Link>
+                </Button>
+              </div>
+            </section>
 
-          <section className="mt-8 rounded-2xl border border-stone-300/80 bg-white/65 p-5">
-            <ProjectDetails project={project} />
-          </section>
+            <section
+              className="mt-8 rounded-2xl border border-stone-300/80 p-5 shadow-[0_12px_32px_rgba(62,62,47,0.08)]"
+              style={{ background: 'rgba(255, 253, 248, 0.97)' }}
+            >
+              <ProjectDetails project={project} />
+            </section>
+          </div>
         </div>
       </main>
     )
@@ -240,10 +257,13 @@ export default function Reader() {
   const nextChapter = project.chapters[activeChapterIndex + 1]
 
   return (
-    <main className="paper-texture min-h-screen text-stone-900" style={{ ...themeBackgroundStyle(theme), ...themeVars(theme) }}>
-      <ReaderHeader project={project} onThemeChange={handleThemeChange} />
+    <main className="paper-texture relative min-h-screen text-stone-900" style={{ ...themeBackgroundStyle(theme), ...themeVars(theme) }}>
+      <ReaderWallpaper key={project.id} project={project} theme={theme} chapter={activeChapter} />
+      <div className="relative z-10">
+        <ReaderHeader project={project} onThemeChange={handleThemeChange} />
+      </div>
 
-      <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10">
+      <div className="relative z-10 mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10">
         <section className="mb-8 border-b border-stone-300/70 pb-7">
           <p className="text-sm tracking-[0.25em]" style={{ color: 'var(--t-accent)' }}>正在阅读</p>
           <h1 className="font-serif-zh mt-3 text-4xl font-semibold tracking-wide sm:text-5xl">{project.title}</h1>
@@ -261,7 +281,7 @@ export default function Reader() {
         </section>
 
         <div className="grid min-w-0 gap-8 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)_280px]">
-          <aside className="hidden lg:block">
+          <aside className="relative z-10 hidden lg:block">
             <div className="sticky top-6">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="font-serif-zh text-xl font-semibold">目录</h2>
@@ -290,7 +310,7 @@ export default function Reader() {
             </label>
 
             <article
-              className="rounded-2xl border border-stone-300/70 px-5 py-8 shadow-[0_16px_45px_rgba(62,62,47,0.08)] sm:px-10 sm:py-12"
+              className="relative z-10 rounded-2xl border border-stone-300/70 px-5 py-8 shadow-[0_16px_45px_rgba(62,62,47,0.08)] sm:px-10 sm:py-12"
               style={{ background: 'var(--t-card)' }}
             >
               <div className="mx-auto max-w-[42rem]">
@@ -320,7 +340,7 @@ export default function Reader() {
                 variant="outline"
                 disabled={!previousChapter}
                 onClick={() => previousChapter && selectChapter(previousChapter.id)}
-                className="min-h-11 border-stone-300 bg-white/70 text-stone-700 hover:bg-white disabled:opacity-40"
+                className="min-h-11 border-stone-300 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40"
               >
                 <ChevronLeft className="size-4" aria-hidden="true" />
                 上一章
@@ -339,7 +359,7 @@ export default function Reader() {
               </Button>
             </div>
 
-            <details className="mt-8 rounded-2xl border border-stone-300/80 bg-white/65 p-5 xl:hidden">
+            <details className="mt-8 rounded-2xl border border-stone-300/80 p-5 xl:hidden" style={{ background: 'rgba(255, 253, 248, 0.97)' }}>
               <summary className="cursor-pointer font-serif-zh text-xl font-semibold text-stone-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700">
                 查看世界观与角色设定
               </summary>
@@ -349,8 +369,11 @@ export default function Reader() {
             </details>
           </div>
 
-          <aside className="hidden xl:block">
-            <div className="sticky top-6 max-h-[calc(100vh-3rem)] overflow-y-auto rounded-2xl border border-stone-300/80 bg-white/55 p-5">
+          <aside className="relative z-10 hidden xl:block">
+            <div
+              className="sticky top-6 max-h-[calc(100vh-3rem)] overflow-y-auto rounded-2xl border border-stone-300/80 p-5"
+              style={{ background: 'rgba(255, 253, 248, 0.97)' }}
+            >
               <ProjectDetails project={project} />
             </div>
           </aside>

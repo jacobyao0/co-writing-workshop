@@ -257,3 +257,73 @@ export async function generateNovelContent(request: GenerationRequest): Promise<
     }
   }
 }
+
+/**
+ * 续写流式生成：正文增量通过 onDelta 即时回传，用于逐字展示。
+ * 只使用 /api/ai/generate/stream，其他生成类型仍走 generateNovelContent。
+ */
+export async function generateContinuationStream(
+  request: GenerationRequest,
+  handlers: { onDelta?: (delta: string) => void; signal?: AbortSignal } = {},
+): Promise<AiGenerateResult> {
+  try {
+    const response = await fetch('/api/ai/generate/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+      signal: handlers.signal,
+    })
+
+    if (!response.ok) {
+      const data = (await response.json().catch(() => ({}))) as { error?: string }
+      return { ok: false, error: data.error ?? `AI 服务返回错误（${response.status}）` }
+    }
+    if (!response.body) {
+      return { ok: false, error: 'AI 服务没有返回内容，请稍后重试。' }
+    }
+
+    let content = ''
+    let streamError = ''
+    let buffer = ''
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const events = buffer.split('\n\n')
+      buffer = events.pop() ?? ''
+      for (const event of events) {
+        for (const line of event.split('\n')) {
+          const trimmed = line.trim()
+          if (!trimmed.startsWith('data:')) continue
+          const payload = trimmed.slice(5).trim()
+          if (!payload) continue
+          try {
+            const data = JSON.parse(payload) as { delta?: string; done?: boolean; error?: string }
+            if (data.error) streamError = data.error
+            if (typeof data.delta === 'string' && data.delta) {
+              content += data.delta
+              handlers.onDelta?.(data.delta)
+            }
+          } catch {
+            // 忽略不完整的行
+          }
+        }
+      }
+    }
+
+    if (streamError) return { ok: false, error: streamError }
+    if (!content.trim()) return { ok: false, error: 'AI 服务没有返回内容，请稍后重试。' }
+    return { ok: true, content }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      return { ok: false, error: '已取消生成。' }
+    }
+    return {
+      ok: false,
+      error: '无法连接 AI 服务。请确认本地服务已启动（npm run dev:server），再刷新页面重试。',
+    }
+  }
+}
