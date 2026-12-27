@@ -87,3 +87,51 @@
     -webkit-tap-highlight-color: transparent;
   }
 }
+
+/* 阅读页抽象氛围粒子：气泡上升、花瓣轻摆、雪点缓降；遵循系统减弱动效偏好。 */
+@keyframes ambient-bubble-rise {
+  from {
+    transform: translate3d(0, 16px, 0);
+  }
+  to {
+    transform: translate3d(8px, -120px, 0);
+  }
+}
+
+@keyframes ambient-petal-drift {
+  from {
+    transform: translate3d(0, -6px, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(14px, 18px, 0) rotate(18deg);
+  }
+}
+
+@keyframes ambient-snow-fall {
+  from {
+    transform: translate3d(0, -10px, 0);
+  }
+  to {
+    transform: translate3d(10px, 20px, 0);
+  }
+}
+
+.ambient-bubble {
+  animation: ambient-bubble-rise 12s linear infinite;
+}
+
+.ambient-petal {
+  animation: ambient-petal-drift 16s ease-in-out infinite alternate;
+}
+
+.ambient-snow {
+  animation: ambient-snow-fall 14s linear infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-bubble,
+  .ambient-petal,
+  .ambient-snow {
+    animation: none;
+  }
+}

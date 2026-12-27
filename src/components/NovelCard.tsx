@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
-import { ArrowUpRight, BookOpen, Bookmark, MoreHorizontal, Trash2, Users } from 'lucide-react'
+import { Link, useNavigate } from 'react-router'
+import { ArrowUpRight, BookOpen, Bookmark, MoreHorizontal, PenLine, Trash2, Users } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -54,6 +54,7 @@ export default function NovelCard({
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const navigate = useNavigate()
   const isFavorite = Boolean(project.isFavorite)
 
   const totalCharacters = project.chapters.reduce(
@@ -133,6 +134,16 @@ export default function NovelCard({
             align="end"
             className="w-40 border-stone-300 bg-[#fffdf7]"
           >
+            <DropdownMenuItem
+              onSelect={() => {
+                setMenuOpen(false)
+                navigate(`/write/${project.id}`)
+              }}
+            >
+              <PenLine />
+              进入创作
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuItem
               onSelect={() => {
                 setMenuOpen(false)

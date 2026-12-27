@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router'
-import { PenLine, RotateCcw, Search, Settings2, Sparkles, Trash2 } from 'lucide-react'
+import { useNavigate } from 'react-router'
+import { ArrowUpRight, PenLine, RotateCcw, Search, Settings2, Sparkles, Trash2 } from 'lucide-react'
 import NewProjectDialog from '@/components/NewProjectDialog'
-import NovelCard, { countCharacters } from '@/components/NovelCard'
+import NovelCard, { countCharacters, formatDate } from '@/components/NovelCard'
 import AuthButton from '@/components/AuthButton'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,11 +27,13 @@ import { toast } from 'sonner'
 const VISIBLE_CATEGORY_LIMIT = 6
 
 export default function Home() {
+  const navigate = useNavigate()
   const [activeCategory, setActiveCategory] = useState('全部')
   const [keyword, setKeyword] = useState('')
   const [customCategories, setCustomCategories] = useState<string[]>(() => listCustomCategories())
   const [managerOpen, setManagerOpen] = useState(false)
   const [managerNotice, setManagerNotice] = useState('')
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   const [projects, setProjects] = useState<NovelProject[]>(() => listProjects())
 
@@ -110,6 +112,29 @@ export default function Home() {
     setKeyword('')
   }
 
+  // “进入创作”不绑定固定作品：多本时先让用户选，只有一本才直接进入。
+  const sortedProjects = useMemo(
+    () => [...projects].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')),
+    [projects],
+  )
+
+  const handleEnterCreation = () => {
+    if (projects.length === 0) {
+      toast.info('还没有作品，先新建一部再开始创作吧。')
+      return
+    }
+    if (projects.length === 1) {
+      navigate(`/write/${projects[0].id}`)
+      return
+    }
+    setPickerOpen(true)
+  }
+
+  const enterProject = (projectId: string) => {
+    setPickerOpen(false)
+    navigate(`/write/${projectId}`)
+  }
+
   const handleToggleFavorite = (project: NovelProject) => {
     const updated: NovelProject = project.isFavorite
       ? { ...project, isFavorite: false, favoritedAt: undefined }
@@ -165,14 +190,13 @@ export default function Home() {
               }}
             />
             <Button
-              asChild
+              type="button"
               variant="outline"
+              onClick={handleEnterCreation}
               className="hidden border-teal-900/25 bg-white/70 text-teal-950 hover:bg-teal-950 hover:text-white md:inline-flex"
             >
-              <Link to={projects[0] ? `/write/${projects[0].id}` : '/'}>
-                <PenLine className="size-4" aria-hidden="true" />
-                进入创作
-              </Link>
+              <PenLine className="size-4" aria-hidden="true" />
+              进入创作
             </Button>
             <NewProjectDialog triggerClassName="bg-teal-900 text-white hover:bg-teal-800" />
           </div>
@@ -393,6 +417,45 @@ export default function Home() {
             <Button type="button" variant="outline" onClick={() => setManagerOpen(false)}>
               关闭
             </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto border-stone-300 bg-[#fffdf7] sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-serif-zh text-xl">选择要创作的作品</DialogTitle>
+            <DialogDescription className="leading-6">
+              共 {projects.length} 部作品。进入后会载入该作品的世界观、角色、章节与长期记忆。
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2">
+            {sortedProjects.map((project, index) => (
+              <button
+                key={project.id}
+                type="button"
+                onClick={() => enterProject(project.id)}
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-stone-300/80 bg-white/70 px-4 py-3 text-left transition hover:border-teal-800/40 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-serif-zh text-base font-semibold text-stone-900">
+                    {project.title}
+                  </span>
+                  <span className="mt-1 block text-xs text-stone-500">
+                    {project.category} · {project.chapters.length} 章 · 更新于 {formatDate(project.updatedAt)}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {index === 0 && (
+                    <span className="rounded-full border border-teal-800/25 bg-teal-900/10 px-2 py-0.5 text-[11px] text-teal-900">
+                      最近编辑
+                    </span>
+                  )}
+                  <ArrowUpRight className="size-4 text-stone-400" aria-hidden="true" />
+                </span>
+              </button>
+            ))}
           </div>
         </DialogContent>
       </Dialog>
